@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import MapView, { along } from './MapView.jsx';
+import { GenTool } from './GenTool.jsx';
 
 // Cards the AI posts in the chat: a map of the options, an Uber-style ride, a restaurant table, and movie tickets
 // with snacks. Everything happens inside the app: tap a pin to see a place and the way there, answer a ride or a
@@ -354,6 +355,7 @@ export function InlineCard({ m, g, send, openBoard, target, offset }) {
       </div>
     );
   }
+  if (m.kind === 'gen') { const t = (g.tools || []).find((x) => x.id === m.toolId); return t ? <div className="icard-wrap"><GenTool t={t} g={g} send={send} compact />{details(t.title)}</div> : null; }
   if (m.kind === 'plates' && g.plates) return <div className="icard-wrap"><PlatesCard g={g} send={send} compact />{details('Potluck plates')}</div>;
   if (m.kind === 'cinema' && g.cinema) return <div className="icard-wrap"><CinemaCard g={g} send={send} compact />{details('Tickets and snacks')}</div>;
   return null;

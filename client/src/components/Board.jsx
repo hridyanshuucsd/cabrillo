@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { emit } from '../lib.js';
 import MapView from './MapView.jsx';
 import { MapCard, RideCard, TableCard, BillCard, CinemaCard, PlatesCard } from './Cards.jsx';
+import { GenTool } from './GenTool.jsx';
 import { OpeningHours, Itinerary, Weather, Bring, Agreements, Ticket } from './Artifacts.jsx';
 import { Cost, Cars, Chores, Work, PrivatePick, Listings, Truck, Gifts, Roster, Agenda, Study, Shifts, Invite, Reminders } from './Extras.jsx';
 
@@ -418,6 +419,7 @@ export default function PlanBoard({ g, send, onAccept, onClose }) {
       {Object.entries(b.menus || {}).map(([id, m]) => <MenuCard key={id} g={g} send={send} id={id} m={m} />)}
       {g.cinema && <CinemaCard g={g} send={send} />}
       {g.plates && <PlatesCard g={g} send={send} />}
+      {(g.tools || []).length > 0 && <><div className="label" style={{ marginTop: 6 }}>Made in this chat</div>{[...g.tools].reverse().map((t) => <GenTool key={t.id} t={t} g={g} send={send} />)}</>}
       {cards.length > 0 && <div className="label" id="part-cards" data-nav="Cards" style={{ marginTop: 6 }}>Cards</div>}
       {cards.map((m) => {
         if (m.kind === 'booking') { const bk = (g.bookings || []).find((x) => x.id === m.bookingId); return bk?.kind === 'ride' ? <RideCard key={m.id} b={bk} send={send} offset={g.clockOffset} /> : <TableCard key={m.id} b={bk} send={send} />; }

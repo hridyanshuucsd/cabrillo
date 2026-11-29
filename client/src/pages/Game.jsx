@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, emit, getSocket, msToClock, mmss, useCountdown, useSocketEvent } from '../lib.js';
 import TopBar from '../components/Brand.jsx';
 import { PlanCard, InlineCard, IdeaCard } from '../components/Cards.jsx';
+import { MakeSheet } from '../components/GenTool.jsx';
 import PlanBoard, { Options, PartWidget, CalendarLinks, FlexToggle } from '../components/Board.jsx';
 import { emit as emitAck } from '../lib.js';
 
@@ -310,7 +311,7 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           {toast && !wide && !sheet && <button className="board-toast" onClick={() => { setToast(null); openBoard(); }}><span className="grow">{toast}</span><span className="bt-open">Board</span></button>}
           {!keyboard && <IdeaChip g={g} send={send} />}
           {!keyboard && (wide ? <LimitLine g={g} open={setSheet} humans={humans} send={send} /> : <BottomBar g={g} send={send} open={setSheet} humans={humans} />)}
-          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} />
+          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={() => setSheet({ type: 'make' })} />
         </div>
       </div>
       {wide && <aside className="board-col" aria-label="Plan board"><FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} /></aside>}
@@ -321,6 +322,7 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
       {sheet?.type === 'info' && <InfoSheet g={g} send={send} onClose={close} humans={humans} />}
       {sheet?.type === 'accept' && <AcceptSheet g={g} send={send} onClose={close} open={setSheet} />}
       {sheet?.type === 'ai' && <AiSheet g={g} send={send} onClose={close} />}
+      {sheet?.type === 'make' && <MakeSheet send={send} onClose={close} Sheet={Sheet} />}
     </div>
   );
 }
@@ -467,7 +469,7 @@ function InfoSheet({ g, send, onClose, humans }) {
 // ---------- the right side on a laptop: what the chat is on right now ----------
 // The card the chat just brought up (a map, a ride, a table, seats and snacks, plates) and the part of the plan people
 // are talking about come to the top, ready to use. The rest of the plan waits below, folded away.
-const CARD_KINDS = ['booking', 'map', 'cinema', 'plates', 'bill'];
+const CARD_KINDS = ['booking', 'map', 'cinema', 'plates', 'bill', 'gen'];
 function FocusPanel({ g, send, onAccept, focusId, setFocusId }) {
   const [rest, setRest] = useState(false);
   const recent = g.chat.slice(-14);
@@ -613,7 +615,7 @@ function Reacts({ m, send }) {
 // What the AI noted from a message, without the writer's own name: "Ramen in Hillcrest", "not Saturday", "Flexible on budget".
 const savedText = (x, who) => x.startsWith(`${who} → `) ? x.slice(who.length + 3) : x.startsWith(`${who}: `) ? x.slice(who.length + 2)
   : x.startsWith(`${who} can go either way on `) ? `Flexible on ${x.slice(who.length + 22)}` : x.startsWith(`${who} is firm on `) ? `Firm on ${x.slice(who.length + 12)}` : x;
-const CARD_LABEL = { ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates' };
+const CARD_LABEL = { ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates', gen: 'Made for the group' };
 function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openField, openBoard, openLimit, wide, onFocus }) {
   const [picker, setPicker] = useState(null);
   const box = useRef(null);
@@ -641,12 +643,12 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
         {g.chat.map((m, i) => {
           // Cards work right in the chat (the plan board keeps them too). The movie card shows once: the latest one.
           if ((m.kind === 'cinema' || m.kind === 'plates') && g.chat.some((x) => x.kind === m.kind && x.id > m.id)) return null;
-          if (m.kind === 'booking' || m.kind === 'bill' || m.kind === 'map' || m.kind === 'cinema' || m.kind === 'plates') {
+          if (m.kind === 'booking' || m.kind === 'bill' || m.kind === 'map' || m.kind === 'cinema' || m.kind === 'plates' || m.kind === 'gen') {
             const bk = m.kind === 'booking' ? (g.bookings || []).find((x) => x.id === m.bookingId) : null;
             const mp = m.kind === 'map' ? (g.maps || []).find((x) => x.id === m.mapId) : null;
             // a map of the options is the board's map of the place part; a route is its own card
             const placePart = g.board?.placeField ? `part-${g.board.placeField}` : null;
-            const target = m.kind === 'plates' ? 'plates-card' : m.kind === 'cinema' ? 'cinema-card' : bk ? `booking-${bk.id}` : m.kind === 'bill' ? `bill-${m.billId}` : mp?.kind === 'route' || !placePart ? `map-${m.mapId}` : placePart;
+            const target = m.kind === 'gen' ? `tool-${m.toolId}` : m.kind === 'plates' ? 'plates-card' : m.kind === 'cinema' ? 'cinema-card' : bk ? `booking-${bk.id}` : m.kind === 'bill' ? `bill-${m.billId}` : mp?.kind === 'route' || !placePart ? `map-${m.mapId}` : placePart;
             // On a laptop the card itself comes up on the right; the chat keeps one line that brings it back.
             if (wide) return (
               <div key={m.id} className="m-row ai first">
@@ -779,7 +781,7 @@ function Block({ b, g, send }) {
 
 // The message box. The AI button switches it to asking the AI: in the group (everyone sees the question and the
 // answer) or privately (only you see either). Typing "@AI" in a normal message also asks in the group.
-function Composer({ g, send, draft, ask, setAsk }) {
+function Composer({ g, send, draft, ask, setAsk, onMake }) {
   const [text, setText] = useState('');
   const [isLimit, setIsLimit] = useState(false); // the text started as the "Say it myself" draft
   const input = useRef(null);
@@ -807,6 +809,7 @@ function Composer({ g, send, draft, ask, setAsk }) {
         </div>
       )}
       <div className="composer-row">
+        <button type="button" className="make-btn" aria-label="Make a poll or other tool" title="Make a poll, ranking, sign-up and more" disabled={!!g.deal} onMouseDown={(e) => e.preventDefault()} onClick={onMake}>+</button>
         <button type="button" className={`ai-toggle ${ask !== 'off' ? 'on' : ''}`} aria-pressed={ask !== 'off'} aria-label="Ask AI" onMouseDown={(e) => e.preventDefault()} onClick={() => setAsk(ask === 'off' ? lastKind.current : 'off')}>AI</button>
         <input ref={input} type="text" value={text} maxLength={300} aria-label="Message" enterKeyHint="send" autoComplete="off" autoCorrect="on" disabled={!!g.deal}
           placeholder={ask === 'private' ? 'Ask the AI privately' : ask === 'group' ? 'Ask the AI in the group' : 'Message, or @AI to ask'}

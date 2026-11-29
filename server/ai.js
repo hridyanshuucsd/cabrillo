@@ -402,6 +402,22 @@ export function tidyLine(text) {
 }
 
 // ctx: task, name, persona, settled, open, wants, limit, shared, fits, recent, said (own earlier lines), move.
+// A tool for the group chat (see genui.js): the model writes the spec; genui.js checks it. Short and fast: it replaces
+// a tool that is already on the screen, so it gives up after a few seconds.
+export async function genSpec(request, ctx, system) {
+  const user = `Plan: ${ctx.task}
+Parts of the plan and their options: ${ctx.fields}
+People: ${ctx.people}
+Recent chat:
+${ctx.recent || '(none)'}
+${ctx.current ? `The tool to change:\n${ctx.current}\n` : ''}Request: ${request}`;
+  try {
+    const r = await chat(system, user, 600, { json: true, timeoutMs: 7000 });
+    if (!r) return null;
+    return jsonObjects(unfence(r.text)).find((o) => Array.isArray(o.value?.blocks))?.value || null;
+  } catch { return null; }
+}
+
 export async function playerLine(ctx) {
   try {
     const t = ctx.task;

@@ -2,11 +2,12 @@ import crypto from 'node:crypto';
 import { taskById, fieldName, optionName, planComplete } from './tasks.js';
 import { applyMessage, buildPanel, findConflict, topicOf, topicIn, isQuestion, statesWish, detectOptions, sameMessage } from './listener.js';
 import { q, logEvent } from './db.js';
-import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor } from './ai.js';
+import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec } from './ai.js';
 import { planWhen, clock, openAt, forecast, sky, buildItinerary, BRING, OUTDOOR, NO_TRIP } from './artifacts.js';
 import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDates, HACK_MILESTONES, TICKETS, ROOMS, roomSlots, LISTINGS, perPerson, TRUCKS, PER_MILE, truckQuote,
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
 import { FACTS, ROLE, BILLS, firstPerson } from './facts.js';
+import { MAKE_RE, REMIX_RE, quickSpec, checkSpec, SPEC_SYSTEM, answer as toolAnswerOf, viewTool, editTool, carryAnswers } from './genui.js';
 import { readFlex, stance } from './flex.js';
 import { PICKUP, placeField, placeOf, placesOf, estimate, route, rideOptions, slotsFor, driver, driverStart, fieldKind, searchPlaces, HOMES, homeFrom, waysFor } from './places.js';
 
@@ -166,6 +167,7 @@ export class Table {
     // How much the AI chimes in (see STYLES); set when the chat opens, from the room or the group's size.
     this.style = STYLES[room.aiStyle] !== undefined ? room.aiStyle : null; this.styleBy = null;
     this.ideas = []; this.lastIdeaAt = 0;
+    this.tools = []; // tools the group made in the chat (genui.js)
   }
 
   // ---------- basic facts about each seat ----------
@@ -606,7 +608,8 @@ export class Table {
     for (const c of changes) if (c.kind === 'about_other') this.suggestFor(p, c);
     // Listening tables: what the AI saved from this message, shown in small print under it.
     if (this.listening()) { const saved = [...this.savedLines(p, changes, flexSaved), ...flexSaved.lines].slice(0, 4); if (saved.length) { msg.saved = saved; this.note(saved.join('; '), { chat: true }); } }
-    if (this.listening() && !p.isAI && IDEA_RE.test(text) && !this.mainHasIdeas()) this.idea(p.key, { auto: false, quiet: true });
+    if (this.listening() && !p.isAI && MAKE_RE.test(text)) this.makeTool(p, text, 'chat');
+    else if (this.listening() && !p.isAI && IDEA_RE.test(text) && !this.mainHasIdeas()) this.idea(p.key, { auto: false, quiet: true });
     else if (this.task.id === 'movie' && (this.listening() || /@ai\b/i.test(text)) && !p.isAI && CINEMA_RE.test(text)) this.openCinema(p, 'chat');
     else if (this.task.id === 'potluck' && (this.listening() || /@ai\b/i.test(text)) && !p.isAI && PLATE_RE.test(text)) this.openPlates(p, 'chat');
     else if (this.listening() && PAY_ASK_RE.test(text) && BILLS[this.task.id]) this.openBill(p);
@@ -742,6 +745,8 @@ export class Table {
     p.actSeq = qm.id;
     if (!priv) { this.discover([topicIn(this.task, text)], 'question'); this.noteTopic(topicIn(this.task, text)); }
     this.log(p.pcode, 'question_asked', { text, private: priv });
+    if (!priv && this.tools.length && REMIX_RE.test(text)) return this.remixTool(p, text);
+    if (!priv && MAKE_RE.test(text)) return this.makeTool(p, text, 'ask');
     if (!priv && IDEA_RE.test(text) && this.listening() && !this.mainHasIdeas()) return this.idea(p.key);
     if (!priv) this.noteMention(p, text);
     this.broadcast();
@@ -1387,6 +1392,89 @@ export class Table {
         items: (pl.on[p.pcode] || []).map((id) => { const v = pl.votes[`${p.pcode}:${id}`] || []; return { id, votes: v.length, myVote: !!me && v.includes(me.pcode), voters: v.map((c) => this.nameOf(this.byCode(c))) }; }) })),
       coverage: cats.map((c) => ({ cat: c, n: count[c] || 0 })), dupes
     };
+  }
+
+  // ---------- tools made on the spot (genui.js) ----------
+  // The rule-based reader posts a tool at once; a model, when there is one, sends a better version a moment later.
+  toolCtx(current) {
+    return {
+      task: this.task.title, fields: this.task.fields.map((f) => `${f.name}: ${f.options.map((o) => o.name).join(', ')}`).join('; '),
+      people: this.players.map((p) => this.nameOf(p)).join(', '), recent: this.recentChat(10), current: current ? JSON.stringify(current.spec) : null
+    };
+  }
+  makeTool(p, text, via) {
+    if (this.stage !== 'chat' || this.deal) return;
+    const last = this.tools.at(-1);
+    if (last && last.by === p.pcode && Date.now() - last.madeAt < 3000 && last.prompt === String(text).replace(/@ai\b/gi, '').trim().slice(0, 140)) return; // a double send
+    const spec = quickSpec(text, this.task);
+    if (!spec) return;
+    const tool = { id: this.tools.length + 1, spec, by: p.pcode, madeAt: Date.now(), at: this.t, prompt: String(text).replace(/@ai\b/gi, '').trim().slice(0, 140), answers: [], version: 1, refining: aiMode() !== 'scripted' };
+    this.tools.push(tool);
+    this.pushChat({ from: 'AI', name: 'AI', kind: 'gen', toolId: tool.id, text: spec.title });
+    this.log(p.pcode, 'tool_made', { tool: tool.id, via, prompt: tool.prompt, spec, source: 'rule' });
+    this.broadcast();
+    this.ais().forEach((a, i) => this.later(rand(4, 8) + i * rand(3, 6), () => this.aiAnswerTool(a, tool)));
+    if (tool.refining) this.refineTool(tool, tool.prompt, null);
+    return tool;
+  }
+  async refineTool(tool, request, current) {
+    const t0 = Date.now();
+    const raw = await genSpec(request, this.toolCtx(current), SPEC_SYSTEM);
+    tool.refining = false;
+    const spec = checkSpec(raw);
+    if (spec && this.stage === 'chat') {
+      const answered = tool.answers.some((a) => a && Object.keys(a).length);
+      tool.answers = answered ? carryAnswers(tool, spec) : [];
+      tool.spec = spec; tool.version++;
+      const m = this.chat.find((x) => x.kind === 'gen' && x.toolId === tool.id); if (m) m.text = spec.title;
+      this.log('system', 'tool_refined', { tool: tool.id, spec, ms: Date.now() - t0, kept_answers: answered });
+    } else this.log('system', 'tool_refine_failed', { tool: tool.id, ms: Date.now() - t0 });
+    this.broadcast();
+  }
+  // "@AI make it a ranking", "@AI add pizza": quick edits right away, anything else goes to the model.
+  remixTool(p, text) {
+    const tool = this.tools.at(-1);
+    const t = String(text).replace(/@ai\b/gi, '').trim();
+    const add = t.match(/\badd (.+?)(?: to (?:the|that|it) ?(?:poll|list|vote|tool)?)?[.!?]*$/i);
+    const to = /rank/i.test(t) ? 'rank' : /time|slot|grid|availab/i.test(t) ? 'slots' : /sign ?up|claim|who brings/i.test(t) ? 'claim' : /poll|vote/i.test(t) ? 'choice' : null;
+    let done = false;
+    if (add) for (const label of add[1].split(/\s*(?:,|\band\b)\s*/)) done = editTool(tool, 'add', { block: 0, label }) || done;
+    else if (to) done = editTool(tool, 'retype', { block: 0, to });
+    if (done) { tool.version++; this.log(p.pcode, 'tool_edited', { tool: tool.id, via: 'ask', request: t }); this.broadcast(); return; }
+    if (aiMode() === 'scripted') return this.aiSay('I can add options or switch it to a ranking, poll or time grid. Try "add pizza" or "make it a ranking".', 'tool_remix_help', null, true);
+    tool.refining = true; this.broadcast();
+    this.log(p.pcode, 'tool_remix_asked', { tool: tool.id, request: t });
+    this.refineTool(tool, t, tool);
+  }
+  toolAnswer(key, id, block, value) {
+    const p = this.player(key), tool = this.tools.find((x) => x.id === Number(id));
+    if (!p || p.isAI || !tool || this.stage !== 'chat' || this.deal) return;
+    if (!toolAnswerOf(tool, p.pcode, Number(block) || 0, value)) return;
+    p.actSeq = this.seq;
+    this.log(p.pcode, 'tool_answer', { tool: tool.id, block: Number(block) || 0, value });
+    this.broadcast();
+  }
+  toolEdit(key, id, op, arg) {
+    const p = this.player(key), tool = this.tools.find((x) => x.id === Number(id));
+    if (!p || p.isAI || !tool || this.stage !== 'chat' || this.deal) return;
+    if (op === 'close' && tool.by !== p.pcode) return; // only the person who made it closes it
+    if (!editTool(tool, op, arg || {})) return;
+    tool.version++;
+    this.log(p.pcode, 'tool_edited', { tool: tool.id, op, arg: arg || null });
+    this.broadcast();
+  }
+  // AI players answer a tool the way they would a poll: a reasonable pick, not always the same one.
+  aiAnswerTool(p, tool) {
+    if (this.stage !== 'chat' || tool.closed || tool.refining) return tool.refining && this.later(3, () => this.aiAnswerTool(p, tool));
+    tool.spec.blocks.forEach((b, bi) => {
+      const ids = (b.options || []).map((o) => o.id);
+      const v = b.type === 'choice' ? (ids.length ? [pickOne(ids)] : null) : b.type === 'rank' ? shuffle(ids) : b.type === 'slots' ? Object.fromEntries(ids.map((k) => [k, pickOne(['yes', 'yes', 'maybe', 'no'])]))
+        : b.type === 'scale' ? b.min + Math.round(((b.max - b.min) * (0.3 + Math.random() * 0.4)) / b.step) * b.step : b.type === 'claim' ? (ids.length ? [pickOne(ids)] : null)
+        : b.type === 'tally' ? (ids.length ? { [pickOne(ids)]: 1 } : null) : b.type === 'split' ? true : null;
+      if (v !== null) toolAnswerOf(tool, p.pcode, bi, v);
+    });
+    this.log(p.pcode, 'tool_answer', { tool: tool.id, ai_player: true });
+    this.broadcast();
   }
 
   // ---------- movie tickets and snacks ----------
@@ -2432,6 +2520,7 @@ export class Table {
       bookings: this.bookings.map((b) => this.bookingView(b, me)),
       cinema: this.cinemaView(me),
       plates: this.platesView(me),
+      tools: this.tools.map((t) => viewTool(t, me?.pcode, (c) => this.nameOf(this.byCode(c)))),
       travel: this.stage === 'chat' || this.stage === 'done' ? this.travelView(me) : null,
       topic: this.topic && Date.now() - (this.topicAt || 0) < 180000 ? this.topic : null,
       bills: this.bills.map((b) => this.billView(b, me)),
