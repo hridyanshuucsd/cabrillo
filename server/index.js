@@ -11,6 +11,7 @@ import { authRoutes, identityFromReq, identityFromSocket } from './auth.js';
 import { Lobby } from './lobby.js';
 import { aiMode, aiInfo, warmUp } from './ai.js';
 import { TASKS, DEFAULT_TASK, MIXED } from './tasks.js';
+import { checkRoundSurvey, checkFinalSurvey } from './study.js';
 import { computeAnalytics, transcript, TABLE_COLS, PARTICIPANT_COLS } from './analytics.js';
 
 // A crash would end every table at once, so log unexpected errors instead of exiting.
@@ -48,8 +49,8 @@ app.post('/api/rooms', async (req, res) => {
   if (survey && !/^https:\/\//.test(survey)) return res.status(400).json({ error: 'The feedback survey link must start with https://' });
   const task = TASKS[req.body.task] ? req.body.task : (req.body.task === MIXED && kind === 'class' ? MIXED : DEFAULT_TASK);
   const groupSize = [3, 4, 5].includes(Number(req.body.groupSize)) ? Number(req.body.groupSize) : 4;
-  const aiMode = ['listen', 'ask', 'compare'].includes(req.body.aiMode) ? req.body.aiMode : 'listen';
-  if (aiMode === 'compare' && kind !== 'class') return res.status(400).json({ error: 'Comparing AI modes is only for class sessions.' });
+  const aiMode = ['listen', 'ask', 'compare', 'study'].includes(req.body.aiMode) ? req.body.aiMode : 'listen';
+  if ((aiMode === 'compare' || aiMode === 'study') && kind !== 'class') return res.status(400).json({ error: 'Comparing AI modes is only for class sessions.' });
   const room = await lobby.createRoom(kind, id, survey || null, task, aiMode, groupSize);
   res.json({ code: room.code, kind: room.kind });
 });
@@ -69,6 +70,23 @@ app.get('/api/history', async (req, res) => {
     from session_players sp join sessions s on s.id = sp.session_id
     where sp.user_id = $1 order by s.started_at desc limit 50`, [id.userId]);
   res.json(r.rows);
+});
+
+// The three-round study: a survey after each round (round 1 to 3), and the comparison at the end (round 0).
+app.post('/api/study-survey', async (req, res) => {
+  const id = needUser(req, res); if (!id) return;
+  const t = lobby.tables.get(String(req.body.sessionId || ''));
+  const p = t?.player(id.key);
+  if (!p || !t.study) return res.status(404).json({ error: 'This round has closed.' });
+  const round = Number(req.body.round);
+  const answers = round === 0 ? checkFinalSurvey(req.body.answers) : round === t.study.round ? checkRoundSurvey(req.body.answers) : null;
+  if (!answers) return res.status(400).json({ error: 'Please answer every question.' });
+  await q(`insert into study_surveys (room_code, series, session_id, pcode, round, structure, answers) values ($1,$2,$3,$4,$5,$6,$7)
+           on conflict (series, pcode, round) do update set answers=excluded.answers, session_id=excluded.session_id, created_at=now()`,
+    [t.room.code, t.study.series, t.id, p.pcode, round, round ? t.study.structure : null, JSON.stringify(answers)]);
+  t.surveyIn(p, round, answers);
+  if (round && t.surveyedAll()) lobby.nextRound(t).catch((e) => console.error('next round failed', e.message));
+  res.json({ ok: true });
 });
 
 app.post('/api/feedback', async (req, res) => {
@@ -209,6 +227,7 @@ io.on('connection', (socket) => {
   socket.on('game:tool-make', ({ sessionId, text }) => { const t = table(sessionId); const p = t?.player(id.key); if (p && !p.isAI) t.makeTool(p, String(text || '').slice(0, 300), 'button'); });
   socket.on('game:tool-answer', ({ sessionId, tool, block, value }) => table(sessionId)?.toolAnswer(id.key, tool, block, value));
   socket.on('game:tool-edit', ({ sessionId, tool, op, arg }) => table(sessionId)?.toolEdit(id.key, tool, String(op), arg));
+  socket.on('game:intake', ({ sessionId, field, option }) => table(sessionId)?.intakePick(id.key, String(field), option ? String(option) : ''));
   socket.on('game:style', ({ sessionId, style }) => table(sessionId)?.setStyle(id.key, String(style)));
   socket.on('game:accept', ({ sessionId, value, fits }) => table(sessionId)?.accept(id.key, value, fits));
 

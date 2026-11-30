@@ -75,6 +75,18 @@ export async function migrate() {
     alter table feedback add column if not exists comfort int;
     alter table feedback add column if not exists in_charge int;
     create index if not exists sessions_room on sessions (room_code);
+    -- the three-round study: one row per person per round, and one final comparison (round 0)
+    create table if not exists study_surveys (
+      room_code text not null,
+      series text not null,
+      session_id text not null,
+      pcode text not null,
+      round int not null,
+      structure text,
+      answers jsonb not null,
+      created_at timestamptz not null default now(),
+      primary key (series, pcode, round)
+    );
   `);
 }
 

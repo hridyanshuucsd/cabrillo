@@ -88,7 +88,10 @@ export default function Game() {
   const [g, setG] = useState(null);
   const [error, setError] = useState('');
   const [typing, setTyping] = useState({}); // pcode -> { name, until }
+  const nav = useNavigate();
   useSocketEvent('game:state', useCallback((s) => { if (s.id === id) setG({ ...s, clockOffset: s.serverNow - Date.now() }); }, [id]));
+  // the next round of a study starts at a new table
+  useSocketEvent('game:start', useCallback(({ sessionId }) => { if (sessionId && sessionId !== id) nav(`/play/${sessionId}`); }, [id, nav]));
   useSocketEvent('game:typing', useCallback((t) => { if (t.sessionId === id) setTyping((x) => ({ ...x, [t.pcode]: { name: t.name, until: Date.now() + 3500 } })); }, [id]));
   useEffect(() => {
     const join = () => emit('game:join', { sessionId: id }).then((r) => r.error && setError(r.error));
@@ -109,7 +112,7 @@ export default function Game() {
   const send = (ev, extra) => getSocket().emit(ev, { sessionId: id, ...extra });
 
   if (g.stage === 'chat') return <ChatScreen g={g} send={send} keyboard={keyboard} online={online} typers={[...(g.aiThinking ? ['The AI'] : []), ...Object.values(typing).map((t) => t.name)]} />;
-  if (g.stage === 'done') return <Results g={g} />;
+  if (g.stage === 'done') return g.study ? <StudyDone g={g} /> : <Results g={g} />;
   return <>{!online && <Offline />}<Briefing g={g} send={send} left={left} /></>;
 }
 
@@ -148,17 +151,27 @@ function Briefing({ g, send, left }) {
   const forming = g.stage === 'forming';
   const empty = forming ? Math.max(0, g.target - humans.length) : 0;
   const l = g.me.limit;
+  const broker = !!g.study?.structure.broker;
+  const steps = broker ? 4 : 3;
   const status = forming ? `${humans.length} of ${g.target} here` : `Chat opens in ${mmss(left)}`;
   const head = (title, n) => (
     <header className="lobby-head">
       <div>
-        <div className="label">{g.kind === 'class' ? `Table ${g.number}` : 'Your table'}{n ? ` · Step ${n} of 3` : ''}</div>
+        <div className="label">{g.study ? `Round ${g.study.round} of ${g.study.of}` : g.kind === 'class' ? `Table ${g.number}` : 'Your table'}{n ? ` · Step ${n} of ${steps}` : ''}</div>
         <h1 style={{ margin: '2px 0 0' }}>{title}</h1>
       </div>
       <div className={`status-pill ${forming ? '' : 'go'}`} role="status">{status}</div>
     </header>
   );
-  const dots = <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>;
+  const dots = <div className="steps" aria-hidden="true">{Array.from({ length: steps }, (_, i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>;
+  const howStep = broker ? 3 : 2;
+  const structureCard = g.study && (
+    <section className="structure-card" aria-label="How the AI works this round">
+      <span className="label">This round: {g.study.structure.name}</span>
+      <span>{g.study.structure.blurb}</span>
+      {g.study.round > 1 && <span className="small muted">Same you, same group. A new plan to make and a new private limit.</span>}
+    </section>
+  );
 
   if (g.me.ready) {
     const readyN = humans.filter((p) => p.ready).length;
@@ -194,6 +207,7 @@ function Briefing({ g, send, left }) {
       {step === 0 && <>
         {head(g.task.title, 1)}
         {dots}
+        {structureCard}
         <section className="card stack" style={{ gap: 10 }}>
           <p style={{ margin: 0, fontSize: 16.5 }}>{g.task.prompt}</p>
           <span className="label">Along the way you will settle</span>
@@ -201,7 +215,7 @@ function Briefing({ g, send, left }) {
           {g.me.home && <><span className="label">Where you start from</span><div className="small">For this game you live in <strong>{g.me.home}</strong>. The plan board shows how long each way of getting there takes from your home, and what it costs.</div></>}
           {g.task.info?.length > 0 && <><span className="label">Good to know</span><GoodToKnow g={g} /></>}
         </section>
-        <div className="sticky-foot"><button className="btn block" onClick={() => setStep(1)}>Next: your private limit</button></div>
+        <div className="sticky-foot"><button className="btn block" onClick={() => setStep(1)}>{g.study?.round > 1 ? 'Next: your new private limit' : 'Next: your private limit'}</button></div>
       </>}
 
       {step === 1 && <>
@@ -217,7 +231,7 @@ function Briefing({ g, send, left }) {
           <div className="limit-body">{l.text}</div>
           <p className="small muted" style={{ margin: 0 }}>The plan your group makes should work with this. Nobody else sees it unless you decide to share it during the chat.</p>
         </section>
-        {writing ? (
+        {g.study ? null : writing ? (
           <section className="card stack">
             <label className="field">Write your own limit
               <textarea value={own} maxLength={140} autoFocus onChange={(e) => setOwn(e.target.value)} placeholder="Write it the way you would say it. For example: I need to be home by 9 pm." />
@@ -231,23 +245,44 @@ function Briefing({ g, send, left }) {
           </div>
         )}
         {!writing && <div className="sticky-foot stack" style={{ gap: 4 }}>
-          <button className="btn block" onClick={() => setStep(2)}>{l.custom ? 'Keep my own limit' : 'Keep this limit'}</button>
+          <button className="btn block" onClick={() => setStep(2)}>{g.study ? (broker ? 'Next: tell the AI what you want' : 'Next') : l.custom ? 'Keep my own limit' : 'Keep this limit'}</button>
           <button className="linkbtn center" onClick={() => setStep(0)}>Back</button>
         </div>}
       </>}
 
-      {step === 2 && <>
-        {head('How the chat works', 3)}
+      {broker && step === 2 && <>
+        {head('Tell the AI privately', 3)}
+        {dots}
+        <section className="card stack" style={{ gap: 10 }}>
+          <p className="small" style={{ margin: 0 }}>Only the AI sees this. It also knows your private limit. It will open the chat with plans that fit everyone, without saying who wanted what.</p>
+          {g.task.fields.filter((f) => f.id !== 'travel' && !f.personal).map((f) => (
+            <div key={f.id} className="stack" style={{ gap: 6 }}>
+              <strong className="small">{f.name}</strong>
+              <div className="dish-palette">{f.options.map((o) => <button key={o.id} className={`dish-pick ${g.study.intake[f.id] === o.id ? 'on' : ''}`} aria-pressed={g.study.intake[f.id] === o.id} onClick={() => send('game:intake', { field: f.id, option: o.id })}>{o.name}</button>)}</div>
+            </div>
+          ))}
+          <span className="tiny muted">Skip any part you do not mind about.</span>
+        </section>
+        <div className="sticky-foot stack" style={{ gap: 4 }}>
+          <button className="btn block" onClick={() => setStep(3)}>Next</button>
+          <button className="linkbtn center" onClick={() => setStep(1)}>Back</button>
+        </div>
+      </>}
+
+      {step === howStep && <>
+        {head('How the chat works', howStep + 1)}
         {dots}
         <section className="card stack how">
           <div className="how-row"><span className="how-n">1</span><span><strong>Talk it through, or tap.</strong> Say what you want, or tap a part of the plan above the chat. Fine with more than one option? Say so ("Friday or Saturday works", "I am flexible"), or mark them on the board.</span></div>
           <div className="how-row"><span className="how-n">2</span><span><strong>Your limit is yours to share.</strong> Tap "Your private limit" at any time. You can say it yourself, or ask the AI to pass it on with your name or without it.</span></div>
-          <div className="how-row"><span className="how-n ai">AI</span><span>{AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.</span></div>
-          <div className="how-row"><span className="how-n">3</span><span><strong>No timer.</strong> The plan is what most of the table wants. It locks when everyone taps Accept.</span></div>
+          <div className="how-row"><span className="how-n ai">AI</span><span>{g.study ? g.study.structure.blurb : AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.</span></div>
+          {g.study
+            ? <div className="how-row"><span className="how-n">3</span><span><strong>About {g.study.minutes || 10} minutes.</strong> The plan locks when everyone taps Accept, or the round ends when time runs out. A short survey follows.</span></div>
+            : <div className="how-row"><span className="how-n">3</span><span><strong>No timer.</strong> The plan is what most of the table wants. It locks when everyone taps Accept.</span></div>}
         </section>
         <div className="sticky-foot stack" style={{ gap: 4 }}>
           <button className="btn block" onClick={() => send('game:ready')}>I am ready</button>
-          <button className="linkbtn center" onClick={() => setStep(1)}>Back</button>
+          <button className="linkbtn center" onClick={() => setStep(howStep - 1)}>Back</button>
         </div>
       </>}
     </div>
@@ -296,8 +331,9 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           <div className="appbar-main">
             <div className="appbar-text">
               <div className="appbar-title">{g.task.short}</div>
-              <div className="appbar-sub">{g.kind === 'class' ? `Table ${g.number} · ` : ''}{g.players.length} at the table</div>
+              <div className="appbar-sub">{g.study ? `Round ${g.study.round} of ${g.study.of} · ${g.study.structure.name}` : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
             </div>
+            {g.study?.endsAt && <RoundClock endsAt={g.study.endsAt} serverNow={g.serverNow} />}
             {!wide && <button className="btn small" onClick={() => openBoard()}>Plan board</button>}
             {wide && g.mode === 'listen' && <button className={`ai-status ${g.pausedBy ? 'paused' : ''}`} onClick={() => setSheet({ type: 'ai' })} aria-label="How much the AI chimes in"><span className="dot-live" aria-hidden="true" />{g.pausedBy ? 'AI paused' : `AI · ${STYLE_NAME[g.aiStyle] || 'Light'}`}</button>}
             <button className="btn ghost small" onClick={() => setSheet({ type: 'info' })}>Task</button>
@@ -387,6 +423,12 @@ function BoardSheet({ g, send, onClose, onAccept }) {
   );
 }
 
+// The time left in a study round.
+function RoundClock({ endsAt, serverNow }) {
+  const left = useCountdown(endsAt, serverNow);
+  return <span className={`round-clock ${left <= 120000 ? 'low' : ''}`} role="timer" aria-label={`${mmss(left)} left in this round`}>{mmss(left)}</span>;
+}
+
 // How much the AI chimes in, for the whole table. Anyone can change it; the chat shows who did.
 const STYLES = [
   ['quiet', 'Quiet', 'Keeps the board up to date and answers when you ask. Posts nothing on its own.'],
@@ -397,13 +439,14 @@ function AiSheet({ g, send, onClose }) {
   const paused = !!g.pausedBy;
   return (
     <Sheet title="How much should the AI chime in?" onClose={onClose}>
-      <div className="style-opts" role="radiogroup" aria-label="AI style">
+      {g.study && <p className="small" style={{ margin: 0 }}><strong>This round: {g.study.structure.name}.</strong> {g.study.structure.blurb} It stays this way until the round ends.</p>}
+      {!g.study && <div className="style-opts" role="radiogroup" aria-label="AI style">
         {STYLES.map(([id, name, text]) => (
           <button key={id} role="radio" aria-checked={g.aiStyle === id} className={`style-opt ${g.aiStyle === id ? 'on' : ''}`} onClick={() => send('game:style', { style: id })}>
             <strong>{name}</strong><span>{text}</span>
           </button>
         ))}
-      </div>
+      </div>}
       <p className="small muted" style={{ margin: 0 }}>This changes it for everyone at the table.{g.aiStyleBy ? ` ${g.aiStyleBy} set it last.` : ''} Private tips only you see stay on in every style.</p>
       <div className="row between"><button className={`btn small ${paused ? '' : 'ghost'}`} onClick={() => send('game:pause-ai', { paused: !paused })}>{paused ? 'Resume AI' : 'Pause AI'}</button><button className="btn small" onClick={onClose}>Done</button></div>
     </Sheet>
@@ -865,6 +908,79 @@ function Results({ g }) {
       <Feedback g={g} />
       <div className="row"><button className="btn ghost grow" onClick={() => nav('/quick')}>Play again</button><Link className="btn ghost grow" to="/">Home</Link></div>
     </div>
+  );
+}
+
+// ---------- the end of a study round ----------
+// A short result, the round survey, then either "the next round starts when everyone has answered" or, after the
+// third round, the comparison of all three.
+function StudyDone({ g }) {
+  const nav = useNavigate();
+  const s = g.study;
+  const plan = g.deal ? g.deal.plan : g.plan;
+  const name = (f) => f.options.find((o) => o.id === plan[f.id])?.name || 'Not decided';
+  useEffect(() => { if (s.next) { const t = setTimeout(() => nav(`/play/${s.next}`), 600); return () => clearTimeout(t); } return undefined; }, [s.next]);
+  const last = s.round >= s.of;
+  return (
+    <div className="wrap stack page">
+      <header className="lobby-head">
+        <div><div className="label">Round {s.round} of {s.of} · {s.structure.name}</div><h1 style={{ margin: '2px 0 0' }}>{g.deal ? 'Your group made a plan' : g.outcome?.ended === 'time' ? 'Time is up' : 'Round over'}</h1></div>
+      </header>
+      <section className={`result-card ${g.deal ? 'good' : ''}`}>
+        {g.task.fields.map((f) => <div key={f.id} className="row between"><span className="muted small">{f.name}</span><strong className="plan-val">{name(f)}</strong></div>)}
+        {g.me.limit && <div className="small" style={{ marginTop: 6 }}>Your private limit was: {g.me.limit.text}</div>}
+      </section>
+      {!s.surveyed ? <RoundSurvey g={g} />
+        : last ? (s.finalDone ? <div className="card thanks"><strong>Thank you, that is everything.</strong> You can close this page.</div> : <FinalSurvey g={g} />)
+        : <section className="status-card go" aria-live="polite"><strong>Thanks. Round {s.round + 1} starts when everyone has answered.</strong><span className="small">Same you, same group: a new plan, a new private limit, and the AI works a different way. This page moves on by itself.</span></section>}
+    </div>
+  );
+}
+function Seven({ q, value, onPick }) {
+  return (
+    <div className="stack" style={{ gap: 6 }} role="radiogroup" aria-label={q}>
+      <span className="q">{q}</span>
+      <div className="scale seven">{[1, 2, 3, 4, 5, 6, 7].map((n) => <button key={n} role="radio" aria-checked={value === n} className={value === n ? 'on' : ''} aria-label={`${n} of 7`} onClick={() => onPick(n)}>{n}</button>)}</div>
+      <div className="row between tiny muted"><span>Strongly disagree</span><span>Strongly agree</span></div>
+    </div>
+  );
+}
+function RoundSurvey({ g }) {
+  const s = g.study;
+  const [a, setA] = useState({ change: '' });
+  const [err, setErr] = useState('');
+  const ready = s.items.every(([k]) => a[k]);
+  return (
+    <section className="card stack">
+      <h2 style={{ margin: 0 }}>About this round</h2>
+      <p className="small muted" style={{ margin: 0 }}>About the {s.structure.name} and how your group decided. Under a minute.</p>
+      {s.items.map(([k, q]) => <Seven key={k} q={q} value={a[k]} onPick={(n) => setA({ ...a, [k]: n })} />)}
+      <label className="field small">One thing you would change about how the AI worked this round (optional)<textarea value={a.change} maxLength={1000} onChange={(e) => setA({ ...a, change: e.target.value })} /></label>
+      {err && <div className="error">{err}</div>}
+      <button className="btn" disabled={!ready} onClick={async () => { try { await api('/api/study-survey', { sessionId: g.id, round: s.round, answers: a }); } catch (e) { setErr(e.message); } }}>Send</button>
+    </section>
+  );
+}
+function FinalSurvey({ g }) {
+  const s = g.study;
+  const [a, setA] = useState({ why: '' });
+  const [err, setErr] = useState('');
+  const ids = Object.keys(s.names).sort((x, y) => s.names[x].round - s.names[y].round);
+  const ready = s.finalItems.every(([k]) => a[k]);
+  return (
+    <section className="card stack">
+      <h2 style={{ margin: 0 }}>Comparing the three rounds</h2>
+      <p className="small muted" style={{ margin: 0 }}>{ids.map((id) => `Round ${s.names[id].round}: ${s.names[id].name}`).join(' · ')}</p>
+      {s.finalItems.map(([k, q]) => (
+        <div key={k} className="stack" style={{ gap: 6 }} role="radiogroup" aria-label={q}>
+          <span className="q">{q}</span>
+          <div className="pick even">{ids.map((id) => <button key={id} role="radio" aria-checked={a[k] === id} className={a[k] === id ? 'on' : ''} onClick={() => setA({ ...a, [k]: id })}>{s.names[id].name.replace(/ AI$/, '')}</button>)}</div>
+        </div>
+      ))}
+      <label className="field small">Why? What made the difference? (optional)<textarea value={a.why} maxLength={1500} onChange={(e) => setA({ ...a, why: e.target.value })} /></label>
+      {err && <div className="error">{err}</div>}
+      <button className="btn" disabled={!ready} onClick={async () => { try { await api('/api/study-survey', { sessionId: g.id, round: 0, answers: a }); } catch (e) { setErr(e.message); } }}>Send</button>
+    </section>
   );
 }
 

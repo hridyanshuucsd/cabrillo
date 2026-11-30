@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { Table } from './game.js';
 import { DEFAULT_TASK, MIXED, ORDER } from './tasks.js';
+import { ORDERS, STUDY_TASKS } from './study.js';
 
 const SCALE = Number(process.env.TIME_SCALE || 1);
 const FILL_AFTER = Number(process.env.FILL_AFTER_SECONDS || 60) * 1000; // Play now: AI fills empty seats after this wait
@@ -106,7 +107,14 @@ export class Lobby {
       mode = listen !== ask ? (listen < ask ? 'listen' : 'ask') : (had.includes('listen') && !had.includes('ask') ? 'ask' : 'listen');
     }
     room.tablesMade++;
-    const table = new Table({ io: this.io, room, humans, mode, taskId, number: n + 1, forming, target: room.kind === 'class' ? room.groupSize : 5, onDone: (t) => this.onDone(t) });
+    // The three-round study: the table's order of AI structures rotates with the table number (a Latin square).
+    let study = null, task = taskId;
+    if (room.aiMode === 'study') {
+      const order = ORDERS[n % ORDERS.length];
+      study = { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order, structure: order[0], tasks: this.studyTasks(room) };
+      task = study.tasks[0];
+    }
+    const table = new Table({ io: this.io, room, humans, mode, taskId: task, number: n + 1, forming, target: room.kind === 'class' ? room.groupSize : 5, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
     room.tableIds.push(table.id);
     return table;
@@ -319,7 +327,32 @@ export class Lobby {
     if (waiting.length < 3 && Date.now() - oldest >= FILL_AFTER) this.formTables(room, waiting);
   }
 
+  studyTasks(room) { return room.task === MIXED ? STUDY_TASKS : [room.task, room.task, room.task]; }
+  // The next round of a study table: the same people (and AI players) at a new table, with the next structure and plan.
+  // Starts when everyone has sent the survey for the round, or a few minutes after the round ended.
+  async nextRound(table) {
+    const s = table.study;
+    if (!s || table.advanced || s.round >= s.of) return null;
+    table.advanced = true;
+    const room = this.rooms.get(table.room.code) || table.room;
+    const humans = table.humans().map((h) => ({ key: h.key, name: h.name, userId: h.userId, isGuest: h.isGuest, carry: table.carryOf(h) }));
+    const study = { ...s, round: s.round + 1, structure: s.order[s.round] };
+    delete study.structureDef;
+    const t = new Table({ io: this.io, room, humans, mode: 'listen', taskId: s.tasks[s.round], number: table.number, study, onDone: (x) => this.onDone(x) });
+    t.fillWithAI(table.players.length);
+    this.tables.set(t.id, t);
+    room.tableIds.push(t.id);
+    table.nextTableId = t.id;
+    await t.start();
+    for (const h of humans) { this.playerTable.set(h.key, t.id); this.io.to(`k:${h.key}`).emit('game:start', { sessionId: t.id }); }
+    table.broadcast();
+    this.emitRoom(room);
+    return t;
+  }
+
   onDone(table) {
+    // a study round moves on by itself if someone never sends the survey
+    if (table.study && table.study.round < table.study.of) setTimeout(() => this.nextRound(table).catch((e) => console.error('next round failed', e.message)), 4 * 60 * 1000 * SCALE_SWEEP);
     setTimeout(() => {
       this.tables.delete(table.id);
       for (const [k, id] of this.playerTable) if (id === table.id) this.playerTable.delete(k);

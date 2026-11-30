@@ -8,6 +8,7 @@ import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDate
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
 import { FACTS, ROLE, BILLS, firstPerson } from './facts.js';
 import { MAKE_RE, REMIX_RE, quickSpec, checkSpec, SPEC_SYSTEM, answer as toolAnswerOf, viewTool, editTool, carryAnswers } from './genui.js';
+import { STRUCTURES, ROUND_MINUTES, BRIEF_SECONDS, fittingPlans, ROUND_ITEMS, FINAL_ITEMS } from './study.js';
 import { readFlex, stance } from './flex.js';
 import { PICKUP, placeField, placeOf, placesOf, estimate, route, rideOptions, slotsFor, driver, driverStart, fieldKind, searchPlaces, HOMES, homeFrom, waysFor } from './places.js';
 
@@ -105,13 +106,16 @@ function customLimit(text) {
 export class Table {
   // forming: a class table that seats people one at a time as they join, and starts when it is full
   // (or when the host starts it). Other tables are created with everyone already seated.
-  constructor({ io, room, humans, onDone, mode, taskId, number, forming, target }) {
+  constructor({ io, room, humans, onDone, mode, taskId, number, forming, target, study }) {
     this.id = crypto.randomBytes(5).toString('hex');
     this.io = io; this.room = room; this.onDone = onDone;
     // A copy for this table: people can add their own options to a part of the plan.
     const base = taskById(taskId || room.task);
     this.task = { ...base, fields: base.fields.map((f) => ({ ...f, options: [...f.options] })) };
     this.number = number || 1;
+    // study: one round of the three-round study (study.js): { series, round, of, structure, order }
+    this.study = study ? { ...study, structureDef: STRUCTURES[study.structure] } : null;
+    if (this.study) mode = this.study.structureDef.mode;
     this.mode = mode === 'ask' ? 'ask' : 'listen';
     this.t0 = Date.now();
     this.target = Math.min(5, Math.max(3, Number(target) || 4));
@@ -138,6 +142,7 @@ export class Table {
     this.nextP = 1; this.nextAI = 0;
     this.players = [];
     this.forming = !!forming;
+    this.nextP = 1 + Math.max(0, ...humans.map((h) => Number(h.carry?.pcode?.slice(1)) || 0));
     for (const h of humans) this.players.push(this.newHuman(h));
     if (!this.forming) this.fillWithAI(Math.min(5, Math.max(3, humans.length)));
     // prefs: what each person wants for each part of the plan (from taps, and from the chat at listening tables).
@@ -217,10 +222,27 @@ export class Table {
     for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;
   }
   newHuman(h) {
+    if (h.carry) return this.carriedHuman(h);
     const n = this.nextP++;
     return { key: h.key, name: this.uniqueName(h.name), userId: h.userId, isGuest: h.isGuest, isAI: false, pcode: `P${String(n).padStart(2, '0')}`,
       color: COLORS[(n - 1) % COLORS.length], limitId: this.freeLimit(), custom: null, limitSharedAt: null, limitMentionedAt: null, limitAnon: false, limitVia: null,
       selfOk: null, ready: false, wantsEnd: false, msgs: 0, picks: 0, nudged: false, alertOn: false, alerts: 0, flagOn: false, flags: 0, seatedAt: Date.now(), factPicks: this.dealFacts() };
+  }
+  // The same person in the next round of a study: same code, name, color and home, the same answers for facts that the
+  // new scenario shares (whether you have a car), and a private limit they have not had before.
+  carriedHuman(h) {
+    const c = h.carry;
+    const used = new Set(c.usedLimits || []);
+    const limit = this.spareLimits().find((l) => !used.has(l.id)) || this.spareLimits()[0];
+    const picks = this.dealFacts();
+    for (const f of this.factDefs) if (c.factPicks && f.id in c.factPicks && f.id === 'car') picks[f.id] = c.factPicks[f.id];
+    return { key: h.key, name: c.name, userId: h.userId, isGuest: h.isGuest, isAI: false, pcode: c.pcode, color: c.color, home: c.home || null,
+      limitId: limit.id, custom: null, limitSharedAt: null, limitMentionedAt: null, limitAnon: false, limitVia: null, usedLimits: [...used],
+      selfOk: null, ready: false, wantsEnd: false, msgs: 0, picks: 0, nudged: false, alertOn: false, alerts: 0, flagOn: false, flags: 0, seatedAt: Date.now(), factPicks: picks };
+  }
+  // What carries into the next round for this person.
+  carryOf(p) {
+    return { pcode: p.pcode, name: p.name, color: p.color, home: this.homeOf(p), factPicks: p.factPicks, usedLimits: [...(p.usedLimits || []), this.limitId(p)] };
   }
   fillWithAI(seats) {
     const added = [];
@@ -452,8 +474,9 @@ export class Table {
     if (stage === 'done') { this.finish(); this.broadcast(); return; }
     this.log('system', 'stage_started', { stage });
     if (stage === 'setup') {
-      this.stageEndsAt = Date.now() + sec(DURATIONS.setup);
-      this.later(DURATIONS.setup, () => this.enter('chat'));
+      const brief = this.study ? (this.study.round === 1 ? BRIEF_SECONDS.first : BRIEF_SECONDS.later) + (this.study.structureDef.broker ? BRIEF_SECONDS.intake : 0) : DURATIONS.setup;
+      this.stageEndsAt = Date.now() + sec(brief);
+      this.later(brief, () => this.enter('chat'));
     }
     if (stage === 'chat') {
       this.chatStartedAt = Date.now();
@@ -463,6 +486,11 @@ export class Table {
       const people = this.active().length ? this.active() : this.humans();
       const st = people.length ? pickOne(people) : null;
       this.starter = st ? st.pcode : null;
+      if (this.study) {
+        this.style = this.study.structureDef.style || this.style;
+        this.stageEndsAt = Date.now() + sec(ROUND_MINUTES * 60);
+        this.log('system', 'study_round_started', { series: this.study.series, round: this.study.round, structure: this.study.structure, minutes: ROUND_MINUTES });
+      }
       if (this.style === null) this.style = this.humans().length >= 4 ? 'active' : 'light';
       this.log('system', 'stage_intro', { stage, starter: this.starter, ai_style: this.mode === 'listen' ? this.style : null });
       if (st) {
@@ -470,6 +498,7 @@ export class Table {
         this.pushChat({ from: 'system', name: 'Cabrillo', kind: 'starter', to: st.key, text: 'You start. Say hi and what you would like to do.' });
       }
       this.scheduleAiPlayers();
+      if (this.study?.structureDef.broker) this.later(2, () => this.brokerPlans());
     }
     this.broadcast();
   }
@@ -1394,6 +1423,54 @@ export class Table {
     };
   }
 
+  // ---------- the Go-between AI (study.js) ----------
+  // Before the chat each person tells the AI privately what they want (intake). The AI also knows every limit.
+  intakePick(key, field, option) {
+    const p = this.player(key);
+    if (!p || p.isAI || !this.study?.structureDef.broker || this.stage !== 'setup') return;
+    const f = this.task.fields.find((x) => x.id === field); if (!f || (option && !f.options.some((o) => o.id === option))) return;
+    const mine = ((this.intake = this.intake || {})[p.pcode] = this.intake[p.pcode] || {});
+    if (option && mine[field] !== option) mine[field] = option; else delete mine[field];
+    this.log(p.pcode, 'intake_pick', { field, option: mine[field] || null });
+    this.broadcast();
+  }
+  // The opening: plans that fit every limit, as a poll. Picking one picks every part of it for you.
+  brokerPlans() {
+    if (this.stage !== 'chat' || this.deal) return;
+    const r = fittingPlans(this.task, this.players, (p) => (p.custom ? null : this.limitOf(p)), this.intake || {});
+    this.log('system', 'broker_plans', { plans: r.plans, fitting: r.total, of: r.of });
+    if (!r.plans.length) return this.aiSay('No complete plan fits everyone\'s limits. Someone will have to bend a little. I will not say who.', 'broker_none', null, true);
+    const label = (plan) => Object.entries(plan).map(([f, o]) => optionName(this.task, f, o)).join(' · ');
+    const spec = { title: 'Plans that fit everyone', blocks: [{ type: 'choice', label: 'Plans that fit everyone', options: r.plans.map((pl, i) => ({ id: `plan${i + 1}`, label: label(pl) })) }] };
+    const tool = { id: this.tools.length + 1, spec, by: 'AI', madeAt: Date.now(), at: this.t, prompt: 'go-between opening', answers: [], version: 1, refining: false,
+      plans: Object.fromEntries(r.plans.map((pl, i) => [`plan${i + 1}`, pl])) };
+    this.tools.push(tool);
+    this.aiSay(`I checked everyone's limits privately. ${r.plans.length === 1 ? 'This plan works' : `These ${r.plans.length} plans work`} for all of you, ranked by what you told me. Pick one to start from, or talk it through.`, 'broker_intro', { fitting: r.total }, true);
+    this.pushChat({ from: 'AI', name: 'AI', kind: 'gen', toolId: tool.id, text: spec.title });
+    this.broadcast();
+  }
+  // During the chat: if the parts most people lean toward break someone's limit, say so to the group without a name.
+  brokerWatch() {
+    const now = Date.now();
+    if (now - (this.brokerWarnAt || 0) < sec(60) || (this.brokerWarns || 0) >= 4) return;
+    const heading = this.heading();
+    if (!Object.keys(heading).length) return;
+    const hit = this.players.filter((p) => !p.custom && this.breaksSoFar(this.limitOf(p), this.planFor(p, heading)));
+    const key = JSON.stringify(heading);
+    if (!hit.length || key === this.brokerWarnKey) return;
+    this.brokerWarnAt = now; this.brokerWarns = (this.brokerWarns || 0) + 1; this.brokerWarnKey = key;
+    this.log('system', 'broker_warning', { heading, players: hit.map((p) => p.pcode) });
+    this.aiSay(`Heads up: where this is heading does not work for ${hit.length === 1 ? 'someone' : 'a few people'} here. I will not say who. The plans at the top fit everyone.`, 'broker_warning', null, true);
+  }
+
+  // ---------- study surveys ----------
+  surveyIn(p, round, answers) {
+    (this.surveys = this.surveys || {})[`${p.pcode}:${round}`] = answers;
+    this.log(p.pcode, round ? 'study_survey' : 'study_final_survey', { series: this.study?.series, round: round || null, structure: round ? this.study?.structure : null, answers });
+    this.broadcast();
+  }
+  surveyedAll() { return this.humans().every((h) => this.isAway(h) || this.surveys?.[`${h.pcode}:${this.study.round}`]); }
+
   // ---------- tools made on the spot (genui.js) ----------
   // The rule-based reader posts a tool at once; a model, when there is one, sends a better version a moment later.
   toolCtx(current) {
@@ -1451,6 +1528,14 @@ export class Table {
     if (!p || p.isAI || !tool || this.stage !== 'chat' || this.deal) return;
     if (!toolAnswerOf(tool, p.pcode, Number(block) || 0, value)) return;
     p.actSeq = this.seq;
+    const chosen = tool.plans && (tool.answers[0]?.[p.pcode] || [])[0];
+    if (chosen && tool.plans[chosen] && this.stage === 'chat' && !this.deal) {
+      const mine = (this.prefs[p.pcode] = this.prefs[p.pcode] || {});
+      Object.assign(mine, tool.plans[chosen]); p.picks++;
+      this.pushChat({ from: p.pcode, name: p.name, kind: 'pick', picks: Object.entries(tool.plans[chosen]).map(([field, option]) => ({ field, option })), text: `${p.name} picked: ${tool.spec.blocks[0].options.find((o) => o.id === chosen).label}` });
+      this.log(p.pcode, 'broker_plan_picked', { plan: tool.plans[chosen] });
+      return this.afterChange();
+    }
     this.log(p.pcode, 'tool_answer', { tool: tool.id, block: Number(block) || 0, value });
     this.broadcast();
   }
@@ -1868,7 +1953,7 @@ export class Table {
   // Any person can change how much the AI chimes in, for the whole table.
   setStyle(key, style) {
     const p = this.player(key);
-    if (!p || p.isAI || this.mode !== 'listen' || this.stage !== 'chat' || STYLES[style] === undefined || style === this.style) return;
+    if (!p || p.isAI || this.mode !== 'listen' || this.stage !== 'chat' || STYLES[style] === undefined || style === this.style || this.study) return;
     this.log(p.pcode, 'ai_style_changed', { from: this.style, to: style });
     this.style = style; this.styleBy = p.pcode;
     this.sys(`${p.name} set the AI to ${style === 'quiet' ? 'Quiet' : style === 'light' ? 'Light' : 'Active'}.`, 'ai_style_notice', { style });
@@ -2430,6 +2515,12 @@ export class Table {
     if (this.stage !== 'done') this.checkPresence();
     if (this.stage === 'chat' && !this.deal) {
       if (Date.now() - this.stageStartedAt > sec(CHAT_MAX)) { this.log('system', 'ended_by_backstop'); this.endReason = 'backstop'; return this.enter('done'); }
+      if (this.study) {
+        const left = this.stageEndsAt - Date.now();
+        if (left <= 0) { this.log('system', 'ended_by_time'); this.endReason = 'time'; return this.enter('done'); }
+        if (left <= sec(120) && !this.warnedTime) { this.warnedTime = true; this.sys('Two minutes left in this round.', 'time_warning'); }
+        if (this.study.structureDef.broker) this.brokerWatch();
+      }
       if (this.listening()) { this.listen(); this.protectSharedLimits(); this.autoCards(); }
       this.aiNudge();
       // Every change already broadcasts; this slower refresh only keeps away markers current.
@@ -2520,7 +2611,12 @@ export class Table {
       bookings: this.bookings.map((b) => this.bookingView(b, me)),
       cinema: this.cinemaView(me),
       plates: this.platesView(me),
-      tools: this.tools.map((t) => viewTool(t, me?.pcode, (c) => this.nameOf(this.byCode(c)))),
+      tools: this.tools.map((t) => viewTool(t, me?.pcode, (c) => (c === 'AI' ? 'the AI' : this.nameOf(this.byCode(c))))),
+      study: this.study ? { round: this.study.round, of: this.study.of || 3, structure: { id: this.study.structure, name: this.study.structureDef.name, blurb: this.study.structureDef.blurb, broker: !!this.study.structureDef.broker },
+        minutes: ROUND_MINUTES, endsAt: this.stage === 'chat' ? this.stageEndsAt : null, intake: me ? this.intake?.[me.pcode] || {} : {},
+        surveyed: !!(me && this.surveys?.[`${me.pcode}:${this.study.round}`]), finalDone: !!(me && this.surveys?.[`${me.pcode}:0`]),
+        names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: STRUCTURES[id].name, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,
+        next: this.nextTableId || null } : null,
       travel: this.stage === 'chat' || this.stage === 'done' ? this.travelView(me) : null,
       topic: this.topic && Date.now() - (this.topicAt || 0) < 180000 ? this.topic : null,
       bills: this.bills.map((b) => this.billView(b, me)),
@@ -2994,6 +3090,7 @@ export class Table {
   hostView() {
     return {
       id: this.id, number: this.number, stage: this.stage, stageEndsAt: this.stageEndsAt, stageStartedAt: this.stageStartedAt || null, serverNow: Date.now(),
+      study: this.study ? { round: this.study.round, of: this.study.of, structure: this.study.structureDef.name, surveyed: this.humans().filter((h) => this.surveys?.[`${h.pcode}:${this.study.round}`]).length, finals: this.humans().filter((h) => this.surveys?.[`${h.pcode}:0`]).length } : null,
       target: this.target, humans: this.humans().length, ready: this.humans().filter((h) => h.ready).length, mode: this.mode, task: this.task.short, taskTitle: this.task.title,
       summary: this.summaryText(), plan: this.plan, ways: this.waysView(this.ways), complete: planComplete(this.task, this.plan), deal: this.deal, outcome: this.outcome,
       aiPaused: this.aiPaused, pausedBy: this.pausedBy, interjections: this.interjections, aiStyle: this.style, cap: this.cap(),

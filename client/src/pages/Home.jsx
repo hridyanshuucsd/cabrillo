@@ -7,7 +7,8 @@ import TopBar from '../components/Brand.jsx';
 const MODES = [
   ['listen', 'Listening AI', 'Reads the chat, keeps the Plan so far, asks a few questions.'],
   ['ask', 'Answer-only AI', 'Speaks only when someone asks it, like ChatGPT group chats.'],
-  ['compare', 'Compare both', 'Tables alternate between the two, for a class test.']
+  ['compare', 'Compare both', 'Tables alternate between the two, for a class test.'],
+  ['study', 'Study: three rounds', 'Each table plays three rounds of about 10 minutes, each with a different AI (On call, Facilitator, Go-between), with a short survey after each and a comparison at the end. About 45 minutes.']
 ];
 
 export default function Home() {
@@ -77,7 +78,7 @@ export default function Home() {
           <div className="stack">
             <label className="field">Scenario
               <select value={classTask} onChange={(e) => setClassTask(e.target.value)}>
-                <option value="mixed">A different one for each table</option>
+                <option value="mixed">{mode === 'study' ? 'A new plan each round: dinner, movie night, Friendsgiving' : 'A different one for each table'}</option>
                 {tasks.map((t) => <option key={t.id} value={t.id}>All tables: {t.short || t.title}</option>)}
               </select>
             </label>

@@ -127,7 +127,7 @@ function TableCard({ t, code, act }) {
   const head = (
     <button className="table-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="grow" style={{ minWidth: 0 }}><strong>Table {t.number} · {t.task}</strong><br />
-        <span className="small muted">{t.mode === 'listen' ? 'Listening AI' : 'Answer-only AI'} · {t.stage === 'forming' ? `${t.humans} of ${t.target} here, ${t.ready} ready` : `${t.players.filter((p) => !p.isAI).length} ${t.players.filter((p) => !p.isAI).length === 1 ? 'person' : 'people'}`}{t.pendingQuestions.length ? ' · question waiting' : ''}</span></span>
+        <span className="small muted">{t.study ? `Round ${t.study.round} of ${t.study.of}: ${t.study.structure}${t.stage === 'done' ? ` · ${t.study.surveyed} surveyed${t.study.round === t.study.of ? `, ${t.study.finals} compared` : ''}` : ''}` : t.mode === 'listen' ? 'Listening AI' : 'Answer-only AI'} · {t.stage === 'forming' ? `${t.humans} of ${t.target} here, ${t.ready} ready` : `${t.players.filter((p) => !p.isAI).length} ${t.players.filter((p) => !p.isAI).length === 1 ? 'person' : 'people'}`}{t.pendingQuestions.length ? ' · question waiting' : ''}</span></span>
       <span className={`chip ${t.pendingQuestions.length ? 'warn' : t.stage === 'forming' ? '' : 'ok'}`}>{t.deal ? 'plan locked' : t.stage === 'chat' && t.complete ? 'accepting' : STAGE_LABEL[t.stage]}{clock ? ` · ${clock}` : ''}</span>
     </button>
   );
