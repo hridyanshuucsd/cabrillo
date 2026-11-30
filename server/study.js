@@ -1,76 +1,117 @@
 // The three-round study session. Each person gets one persona (name, home, the facts about them) and plays three
-// rounds with the same group. Every round is a new plan with a new private limit, and in each round the AI works in a
-// different way (an interaction structure). The order of the structures rotates across tables (a Latin square), so
-// each structure comes first, second and third equally often. After each round: a short survey about that round.
-// After the third: one survey comparing all three.
+// rounds with the same group on the same scenario: getting a meal together. The details change each round (Friday
+// dinner, Sunday brunch, lunch after midterms: new places, new times), and each person gets a matched private limit
+// each round: the same kind of limit (a vegetarian stays vegetarian), worded for the new round, so every round is
+// equally hard for every person.
 //
-// The three structures differ on three things at once: when the AI acts, who it talks to, and what it knows.
-//   On call      reactive, public, knows only what people say. It answers when someone writes @AI and otherwise
-//                stays out of the chat. Taps on the plan board still count. The baseline.
-//   Facilitator  proactive, public, knows only what people say. It reads the chat, keeps the board, asks the group
-//                quick questions, runs polls when people disagree, brings in maps, ride and table cards and ideas,
-//                and nudges quiet people privately.
-//   Go-between   front-loaded, private, knows everyone's limit. Before the chat, each person tells it privately what
-//                they want and the AI sees their limit. It opens the chat with up to three complete plans that fit
-//                every limit, without saying whose limit rules what out, and warns the group anonymously when the
-//                talk heads somewhere that does not work for someone. Otherwise it stays quiet in the group.
-// Questions this answers: does proactive help speed the group up or crowd it out (On call vs Facilitator)? Does an AI
-// that holds limits privately protect people better than one that waits for them to speak up, and at what cost to
-// trust and ownership (Go-between vs the others)? Which do people prefer, and why?
+// What changes between rounds is how the interface beside the chat comes into being. The AI in the chat behaves the
+// same in all three: it reads the chat, keeps track of the plan, answers when someone writes @AI, and posts nothing
+// else on its own.
+//   Full board         Everything is there from the start: one folded section per part of the plan (the map of
+//                      places, the time grid, the ways there, the budget) and what it costs you.
+//   Made when asked    The side starts empty. When someone asks ("@AI show the map", "@AI make a poll: pizza or
+//                      tacos", or the + button), the AI builds it on the spot.
+//   Made as you talk   The side starts empty. The AI reads the chat and builds what fits as the talk moves: a part of
+//                      the plan when people bring it up, a poll of the options people are split on, a tool when someone
+//                      says "let's vote". Asking still works.
+// The order rotates across tables (a Latin square), so each version comes first, second and third equally often, and
+// is paired with each round's details equally often.
+// Questions this answers: is it better to see everything at once, or to have the interface appear when needed? When it
+// appears, should people ask for it or should the AI bring it on its own?
+import { SCENARIOS, TRAVEL } from './scenarios.js';
 
 export const STRUCTURES = {
-  oncall: { id: 'oncall', name: 'On-call AI', mode: 'ask', style: null,
-    blurb: 'This round the AI stays out of the chat. It answers only when someone writes @AI. Tap the plan board to pick, or just talk it out.' },
-  facilitator: { id: 'facilitator', name: 'Facilitator AI', mode: 'listen', style: 'active',
-    blurb: 'This round the AI follows the chat. It keeps the plan board up to date, asks quick questions, runs polls when you disagree, brings up maps and other cards, and checks in with people who are quiet.' },
-  broker: { id: 'broker', name: 'Go-between AI', mode: 'listen', style: 'quiet', broker: true,
-    blurb: 'This round you first tell the AI privately what you want. It also sees your private limit. It opens the chat with plans that fit everyone, never says whose limit rules what out, and warns the group without names if the plan heads somewhere that does not work for someone.' }
+  board: { id: 'board', name: 'Full board', short: 'Full board', ui: 'board', mode: 'listen', style: 'quiet',
+    blurb: 'This round everything is on the board from the start: every part of the plan, the map, the ways there and what it costs you. Open any section to pick. The AI answers in the chat when you write @AI.' },
+  ask: { id: 'ask', name: 'Made when you ask', short: 'When you ask', ui: 'ask', mode: 'listen', style: 'quiet',
+    blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll: pizza or tacos", or tap + and describe it.' },
+  auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'quiet',
+    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about places, a time grid when you talk about when, a poll when you disagree. You can still ask it for anything.' }
 };
-export const ORDERS = [['oncall', 'facilitator', 'broker'], ['facilitator', 'broker', 'oncall'], ['broker', 'oncall', 'facilitator']];
-// A new plan each round. The default is three scenarios of similar size, all with places, times, costs and cards.
-export const STUDY_TASKS = ['dinner', 'movie', 'potluck'];
+export const ORDERS = [['board', 'ask', 'auto'], ['ask', 'auto', 'board'], ['auto', 'board', 'ask']];
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
-export const BRIEF_SECONDS = { first: 180, later: 90, intake: 45 };
+export const BRIEF_SECONDS = { first: 180, later: 90 };
 
-// Complete plans that keep every limit (shared or not), ranked by what people told the AI privately. Parts each person
-// decides for themselves (how they get there) are left to them. At most three, each with a different main choice.
-export function fittingPlans(task, players, limitOf, intake, max = 3) {
-  const fields = task.fields.filter((f) => f.id !== 'travel' && !f.personal);
-  const combos = [];
-  const walk = (i, plan) => {
-    if (combos.length > 4000) return;
-    if (i === fields.length) { combos.push(plan); return; }
-    for (const o of fields[i].options) walk(i + 1, { ...plan, [fields[i].id]: o.id });
-  };
-  walk(0, {});
-  // a plan "fits" a limit when some way of getting there keeps it too (each person picks their own way)
-  const travel = task.fields.find((f) => f.id === 'travel');
-  const fits = (p, plan) => { const lim = limitOf(p); if (!lim) return true; return travel ? travel.options.some((o) => !lim.violates({ ...plan, travel: o.id })) : !lim.violates(plan); };
-  const ok = combos.filter((plan) => players.every((p) => fits(p, plan)));
-  const score = (plan) => Object.values(intake || {}).reduce((s, want) => s + Object.entries(want || {}).filter(([f, o]) => plan[f] === o).length, 0);
-  const ranked = ok.map((plan) => ({ plan, score: score(plan) })).sort((a, b) => b.score - a.score || Math.random() - 0.5);
-  const main = fields[0]?.id, out = [], used = new Set();
-  for (const r of ranked) { if (out.length >= max) break; if (used.has(r.plan[main]) && ranked.length > max) continue; used.add(r.plan[main]); out.push(r); }
-  for (const r of ranked) { if (out.length >= max) break; if (!out.includes(r)) out.push(r); }
-  return { plans: out.map((r) => r.plan), total: ok.length, of: combos.length };
+// ---------- the scenario, three ways ----------
+const o = (id, name, kw, meta) => ({ id, name, kw, ...(meta || {}) });
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const L = (kind, id, text, words, violates, aiPrefs, say, extra) => ({ kind, id, text, re: new RegExp(words.map(esc).join('|'), 'i'), violates, aiPrefs, say, ...(extra || {}) });
+const NO_CAR = (meal) => L('travel', 'no_car', 'You get carsick, so you can only take the bus or trolley.', ['carsick', 'car sick', 'motion sick', 'only the bus', 'only take the bus', 'trolley only'], (p) => p.travel !== 'transit', { travel: 'transit' }, `I get carsick, so the bus or trolley works best for me${meal ? ` for ${meal}` : ''}.`);
+const BUDGET15 = (meal) => L('money', 'budget15', `You can spend at most $15 on ${meal}.`, ['$15', '15 dollars', 'budget', 'afford', 'broke', 'expensive', 'money'], (p) => p.budget !== 'low', { budget: 'low' }, 'Money is tight this week. I can do about 15 dollars.', { maxPerPerson: 15 });
+const dinner = SCENARIOS.dinner;
+const budget = dinner.fields.find((f) => f.id === 'budget');
+const KIND = { veg: 'diet', shift_fri: 'timeA', away_sat: 'timeB', budget15: 'money', no_car: 'travel' };
+
+export const ROUNDS = [
+  { variant: 'friday_dinner', title: dinner.title, short: dinner.short, prompt: dinner.prompt, fields: dinner.fields,
+    limits: dinner.limits.map((l) => ({ ...l, kind: KIND[l.id] })), info: dinner.info },
+  { variant: 'sunday_brunch', title: 'Pick a place for Sunday brunch', short: 'Sunday brunch',
+    prompt: 'Your friends want to get brunch together before one of you leaves town. Agree on where, when, and how you get there.',
+    fields: [
+      { id: 'where', name: 'Where', options: [
+        o('bbqbrunch', 'Barbecue brunch in North Park', ['barbecue', 'bbq', 'north park', 'brisket'], { fare: 22, place: 'a barbecue brunch spot in North Park' }),
+        o('lajolla', 'Cafe brunch in La Jolla', ['la jolla', 'pancakes', 'cafe brunch'], { fare: 25, place: 'a brunch cafe in La Jolla' }),
+        o('mercato', 'Farmers market in Little Italy', ['farmers market', 'market', 'mercato', 'little italy'], { fare: 26, place: 'the Little Italy farmers market' }),
+        o('campuscafe', 'Cafe on campus', ['on campus', 'campus cafe', 'cafe on campus'], { fare: 8, place: 'a cafe on campus' })] },
+      { id: 'when', name: 'When', options: [
+        o('sun10', 'Sunday at 10 am', ['10 am', '10am', 'sunday at 10', 'sunday morning']),
+        o('sun12', 'Sunday at noon', ['noon', 'sunday at noon', 'sunday at 12', '12 pm']),
+        o('sat11', 'Saturday at 11 am', ['saturday', 'sat', '11 am', '11am'])] },
+      TRAVEL, budget],
+    limits: [
+      L('diet', 'veg', 'You are vegetarian, and the barbecue brunch place has almost nothing you can eat.', ['vegetarian', 'veggie', 'no meat', 'meat'], (p) => p.where === 'bbqbrunch', { where: 'mercato' }, 'I am vegetarian, so the barbecue place is hard for me. The market has lots I can eat.'),
+      L('timeA', 'shift_sun', 'You work a morning shift until 11 am on Sunday.', ['shift', 'work until 11', 'working sunday', 'until 11'], (p) => p.when === 'sun10', { when: 'sun12' }, 'I work until 11 on Sunday, so 10 am is too early for me.'),
+      L('timeB', 'grad_sat', 'You are at a friend\'s graduation all day Saturday.', ['graduation', 'saturday is out', 'busy saturday', 'busy on saturday'], (p) => p.when === 'sat11', { when: 'sun12' }, 'I am at a graduation all Saturday, so Sunday is better for me.'),
+      BUDGET15('brunch'), NO_CAR('brunch')],
+    info: [
+      { kw: ['cost', 'price', 'expensive', 'cheap', '$', 'budget'], text: 'For this game: the campus cafe is about $9, the farmers market about $12, the La Jolla cafe about $16, and the barbecue brunch about $28 per person.' },
+      { kw: ['trolley', 'bus', 'transit', 'far', 'get to'], text: 'For this game: the trolley reaches Little Italy and a bus reaches La Jolla; North Park is easiest by car.' }] },
+  { variant: 'midterm_lunch', title: 'Pick a place for lunch after midterms', short: 'Lunch after midterms',
+    prompt: 'Midterms are over, and your friends want to get lunch together this week. Agree on where, when, and how you get there.',
+    fields: [
+      { id: 'where', name: 'Where', options: [
+        o('wings', 'Wings and burgers in Pacific Beach', ['wings', 'burger', 'pacific beach', 'pb'], { fare: 18, place: 'a wings and burger place in Pacific Beach' }),
+        o('utc', 'Food hall at UTC', ['utc', 'food hall', 'mall'], { fare: 12, place: 'the food hall at UTC' }),
+        o('oldtown', 'Tacos in Old Town', ['old town', 'taco', 'tacos'], { fare: 20, place: 'a taco place in Old Town' }),
+        o('trucks', 'Food trucks on Library Walk', ['food truck', 'trucks', 'library walk'], { fare: 8, place: 'the food trucks on Library Walk' })] },
+      { id: 'when', name: 'When', options: [
+        o('wed12', 'Wednesday at noon', ['wednesday at noon', 'wednesday noon', 'wed at noon', 'wed noon', 'noon']),
+        o('wed1', 'Wednesday at 1 pm', ['1 pm', '1pm', 'wednesday at 1', 'one o\'clock']),
+        o('thu12', 'Thursday at noon', ['thursday', 'thu'])] },
+      TRAVEL, budget],
+    limits: [
+      L('diet', 'veg', 'You are vegetarian, and the wings and burger place has almost nothing you can eat.', ['vegetarian', 'veggie', 'no meat', 'meat'], (p) => p.where === 'wings', { where: 'oldtown' }, 'I am vegetarian, so wings and burgers are hard for me. The tacos have veggie options.'),
+      L('timeA', 'lab_wed', 'You have a lab until 12:30 on Wednesday.', ['lab', 'until 12:30', '12:30'], (p) => p.when === 'wed12', { when: 'wed1' }, 'I have a lab until 12:30 on Wednesday, so noon is too early for me.'),
+      L('timeB', 'interview_thu', 'You have an interview all day Thursday.', ['interview', 'thursday is out', 'busy thursday', 'busy on thursday'], (p) => p.when === 'thu12', { when: 'wed1' }, 'I have an interview on Thursday, so Wednesday is better for me.'),
+      BUDGET15('lunch'), NO_CAR('lunch')],
+    info: [
+      { kw: ['cost', 'price', 'expensive', 'cheap', '$', 'budget'], text: 'For this game: the food trucks are about $11, the tacos about $13, the UTC food hall about $16, and wings and burgers about $22 per person.' },
+      { kw: ['trolley', 'bus', 'transit', 'far', 'get to'], text: 'For this game: the trolley reaches Old Town and UTC, the food trucks are a short walk, and Pacific Beach is easiest by car.' }] }
+];
+// The scenario for a round (1, 2 or 3). It keeps the id "dinner", so the facts, the map, the bill and the table
+// booking that go with a meal out all work; variant says which round's details it has.
+export function studyTask(round) {
+  const r = ROUNDS[(Math.max(1, round) - 1) % ROUNDS.length];
+  return { ...dinner, id: 'dinner', variant: r.variant, title: r.title, short: r.short, prompt: r.prompt, fields: r.fields, limits: r.limits, info: r.info };
 }
 
-// The surveys. Seven-point agreement items after each round (the same items every round, so rounds compare), one open
-// question, and a final comparison.
+// ---------- the surveys ----------
+// Seven-point agreement items after each round (the same items every round, so rounds compare), one open question, and
+// a final comparison.
 export const ROUND_ITEMS = [
-  ['voice', 'I could say what I wanted.'],
+  ['overwhelm', 'The side of the screen felt overwhelming.'],
+  ['find', 'I could find what I needed when I needed it.'],
+  ['timing', 'The screen showed the right thing at the right time.'],
+  ['useful', 'The cards and tools helped our group decide.'],
   ['planOk', 'The plan we ended up with works for me.'],
-  ['limitSafe', 'I was comfortable with how my private limit was handled.'],
-  ['aiHelp', 'The AI helped our group decide.'],
-  ['aiIntrude', 'The AI got in the way.'],
-  ['fair', 'The way we decided was fair to everyone.'],
-  ['ownership', 'Our group, not the AI, made the plan.']
+  ['ownership', 'Our group, not the AI, made the plan.'],
+  ['effort', 'Getting to a plan took a lot of effort.']
 ];
 export const FINAL_ITEMS = [
-  ['friends', 'Which AI would you want in a real group chat with your friends?'],
-  ['fair', 'Which made the fairest plan for everyone?'],
-  ['fast', 'Which got to a plan the fastest?'],
-  ['private', 'Which handled your private limit best?'],
+  ['prefer', 'Which would you want in a real group chat with your friends?'],
+  ['clear', 'Which was the easiest to understand?'],
+  ['fast', 'Which got your group to a plan the fastest?'],
+  ['control', 'In which did you feel most in control of the screen?'],
   ['least', 'Which would you least want to use?']
 ];
 export function checkRoundSurvey(body) {

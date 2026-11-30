@@ -7,7 +7,10 @@ const APT = [32.8700, -117.2230]; // a student apartment near UTC
 const GEO = {
   outing: { cove: [32.8503, -117.2713], balboa: [32.7341, -117.1446], oldtown: [32.7549, -117.1970], torrey: [32.9203, -117.2536] },
   event: { clubroom: [32.8797, -117.2362], shores: [32.8574, -117.2567], apartment: APT },
-  dinner: { convoy: [32.8243, -117.1551], littleitaly: [32.7240, -117.1688], hillcrest: [32.7484, -117.1617], pricecenter: [32.8798, -117.2359] },
+  dinner: { convoy: [32.8243, -117.1551], littleitaly: [32.7240, -117.1688], hillcrest: [32.7484, -117.1617], pricecenter: [32.8798, -117.2359],
+    // the study's other two rounds of the same meal (study.js)
+    bbqbrunch: [32.7470, -117.1290], lajolla: [32.8472, -117.2742], mercato: [32.7270, -117.1700], campuscafe: [32.8810, -117.2420],
+    wings: [32.7948, -117.2554], utc: [32.8708, -117.2107], oldtown: [32.7549, -117.1970], trucks: [32.8790, -117.2375] },
   study: { geisel: [32.8812, -117.2375], pc: [32.8798, -117.2359], apt: APT },
   trip: { la: [34.0562, -118.2365], jtree: [34.1347, -116.3131], bigbear: [34.2439, -116.9114], temecula: [33.4936, -117.1484] },
   potluck: { apt: APT, park: [32.7341, -117.1446], clubroom: [32.8797, -117.2362] },

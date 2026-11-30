@@ -45,7 +45,7 @@ function checkBlock(b) {
   if (['choice', 'rank', 'slots', 'claim', 'tally'].includes(b.type)) {
     const o = opts(b.options || b.items);
     if (b.type === 'rank' && o.length < 2) return null;
-    return { ...base, options: o, ...(b.type === 'choice' ? { multi: !!b.multi } : {}), ...(b.type === 'claim' ? { perItem: Math.max(1, Math.min(5, +b.perItem || 1)) } : {}) };
+    return { ...base, options: o, ...(b.type === 'choice' ? { multi: !!b.multi, ...(b.field ? { field: clean(b.field, 24) } : {}) } : {}), ...(b.type === 'claim' ? { perItem: Math.max(1, Math.min(5, +b.perItem || 1)) } : {}) };
   }
   if (b.type === 'scale') {
     let min = Number.isFinite(+b.min) ? +b.min : 0, max = Number.isFinite(+b.max) ? +b.max : 10;
@@ -71,7 +71,7 @@ const WORDS = [
   ['text', /\bideas?|brainstorm|suggestions?|list of|write down|what should we\b/i],
   ['choice', /.*/]
 ];
-function listIn(text) {
+export function listIn(text) {
   const s = String(text);
   const m = s.match(/(?::|between|options?(?: are)?|choices?(?: are)?|vote on|poll (?:on|for|about)?)\s*(.+)$/i);
   const tail = (m ? m[1] : s).replace(/[?.!]+$/, '');
@@ -174,6 +174,7 @@ export function viewTool(tool, me, nameOf) {
 // Edits anyone can make with a tap. Returns true when the tool changed.
 export function editTool(tool, op, arg) {
   const b = tool.spec.blocks[+arg?.block || 0]; if (!b) return false;
+  if (b.field && op !== 'close') return false; // a poll tied to a part of the plan keeps that part's options
   if (op === 'add' && b.options && b.options.length < MAX_OPTS) {
     const label = cap(clean(arg.label, 48)); if (!label || b.options.some((o) => o.label.toLowerCase() === label.toLowerCase())) return false;
     let id = slug(label); while (b.options.some((o) => o.id === id)) id = slug(label, b.options.length);

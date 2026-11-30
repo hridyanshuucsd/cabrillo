@@ -224,10 +224,10 @@ io.on('connection', (socket) => {
   socket.on('game:snack', ({ sessionId, item, delta }) => table(sessionId)?.snack(id.key, String(item), delta));
   socket.on('game:cinema-book', ({ sessionId }) => table(sessionId)?.bookCinema(id.key));
   socket.on('game:plate', ({ sessionId, action, item, owner }) => table(sessionId)?.plate(id.key, String(action), String(item), owner));
-  socket.on('game:tool-make', ({ sessionId, text }) => { const t = table(sessionId); const p = t?.player(id.key); if (p && !p.isAI) t.makeTool(p, String(text || '').slice(0, 300), 'button'); });
+  socket.on('game:tool-make', ({ sessionId, text }) => { const t = table(sessionId); const p = t?.player(id.key); if (p && !p.isAI) { const x = String(text || '').slice(0, 300); if (t.study && t.stage === 'chat' && t.uiRequest(p, x, 'button')) return; t.makeTool(p, x, 'button'); } });
   socket.on('game:tool-answer', ({ sessionId, tool, block, value }) => table(sessionId)?.toolAnswer(id.key, tool, block, value));
   socket.on('game:tool-edit', ({ sessionId, tool, op, arg }) => table(sessionId)?.toolEdit(id.key, tool, String(op), arg));
-  socket.on('game:intake', ({ sessionId, field, option }) => table(sessionId)?.intakePick(id.key, String(field), option ? String(option) : ''));
+  socket.on('game:ui', ({ sessionId, action, target }) => table(sessionId)?.uiEvent(id.key, action, target));
   socket.on('game:style', ({ sessionId, style }) => table(sessionId)?.setStyle(id.key, String(style)));
   socket.on('game:accept', ({ sessionId, value, fits }) => table(sessionId)?.accept(id.key, value, fits));
 

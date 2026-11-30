@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { Table } from './game.js';
 import { DEFAULT_TASK, MIXED, ORDER } from './tasks.js';
-import { ORDERS, STUDY_TASKS } from './study.js';
+import { ORDERS } from './study.js';
 
 const SCALE = Number(process.env.TIME_SCALE || 1);
 const FILL_AFTER = Number(process.env.FILL_AFTER_SECONDS || 60) * 1000; // Play now: AI fills empty seats after this wait
@@ -111,8 +111,9 @@ export class Lobby {
     let study = null, task = taskId;
     if (room.aiMode === 'study') {
       const order = ORDERS[n % ORDERS.length];
-      study = { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order, structure: order[0], tasks: this.studyTasks(room) };
-      task = study.tasks[0];
+      // every round is the same meal with new details (study.js): Friday dinner, Sunday brunch, lunch after midterms
+      study = { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order, structure: order[0] };
+      task = 'dinner';
     }
     const table = new Table({ io: this.io, room, humans, mode, taskId: task, number: n + 1, forming, target: room.kind === 'class' ? room.groupSize : 5, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
@@ -306,7 +307,8 @@ export class Lobby {
 
   makeTableSync(room, humans) {
     const n = room.tablesMade; room.tablesMade++;
-    const table = new Table({ io: this.io, room, humans, mode: room.aiMode === 'compare' ? (n % 2 === 0 ? 'listen' : 'ask') : room.aiMode, taskId: room.task === MIXED ? room.order[n % room.order.length] : room.task, number: n + 1, onDone: (t) => this.onDone(t) });
+    const study = room.aiMode === 'study' ? { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order: ORDERS[n % ORDERS.length], structure: ORDERS[n % ORDERS.length][0] } : null;
+    const table = new Table({ io: this.io, room, humans, mode: room.aiMode === 'compare' ? (n % 2 === 0 ? 'listen' : 'ask') : room.aiMode, taskId: study ? 'dinner' : room.task === MIXED ? room.order[n % room.order.length] : room.task, number: n + 1, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
     room.tableIds.push(table.id);
     return table;
@@ -327,7 +329,6 @@ export class Lobby {
     if (waiting.length < 3 && Date.now() - oldest >= FILL_AFTER) this.formTables(room, waiting);
   }
 
-  studyTasks(room) { return room.task === MIXED ? STUDY_TASKS : [room.task, room.task, room.task]; }
   // The next round of a study table: the same people (and AI players) at a new table, with the next structure and plan.
   // Starts when everyone has sent the survey for the round, or a few minutes after the round ended.
   async nextRound(table) {
@@ -338,7 +339,7 @@ export class Lobby {
     const humans = table.humans().map((h) => ({ key: h.key, name: h.name, userId: h.userId, isGuest: h.isGuest, carry: table.carryOf(h) }));
     const study = { ...s, round: s.round + 1, structure: s.order[s.round] };
     delete study.structureDef;
-    const t = new Table({ io: this.io, room, humans, mode: 'listen', taskId: s.tasks[s.round], number: table.number, study, onDone: (x) => this.onDone(x) });
+    const t = new Table({ io: this.io, room, humans, mode: 'listen', taskId: 'dinner', number: table.number, study, onDone: (x) => this.onDone(x) });
     t.fillWithAI(table.players.length);
     this.tables.set(t.id, t);
     room.tableIds.push(t.id);

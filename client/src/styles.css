@@ -1151,3 +1151,39 @@ table.tables tbody th .muted { white-space: nowrap; }
 .round-clock.low { background: #fde8e4; color: var(--warn); }
 .scale.seven { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .scale.seven button { min-height: 40px; }
+
+/* ---------- study rounds: the side of the screen, three ways (StudyBoard.jsx) ---------- */
+.fboard, .made { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 24px; }
+.fboard-head { display: flex; align-items: center; gap: 10px; }
+.fboard-head strong { font-size: 17px; }
+.fboard-progress { display: flex; gap: 4px; }
+.fboard-progress i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.fboard-progress i.leaning, .fboard-progress i.split { background: #e7c48f; }
+.fboard-progress i.agreed { background: var(--primary); }
+.fsec { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; scroll-margin-top: 12px; }
+.fsec.expanded { border-color: var(--line2); box-shadow: var(--shadow); }
+.fsec-head { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 60px; background: none; border: 0; text-align: left; cursor: pointer; }
+.fsec-head:hover { background: #f7f9fa; }
+.fsec-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fsec-name { font-weight: 800; font-size: 15px; }
+.fsec-sum { font-size: 13px; color: var(--ink2); line-height: 1.35; }
+.fsec-state { flex: none; font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: var(--ground); color: var(--ink2); }
+.fsec-state.agreed { background: var(--primary-tint); color: var(--primary-dark); }
+.fsec-state.split, .fsec-state.leaning { background: var(--amber-tint); color: var(--amber); }
+.fsec-caret { flex: none; color: var(--ink2); transition: transform .15s; }
+.fsec.expanded .fsec-caret { transform: rotate(180deg); }
+.fsec-body { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.fsec-body > .pcard { border: 0; padding: 0; }
+.made-empty { padding: 22px 18px; border-radius: 16px; border: 1.5px dashed var(--line2); color: var(--ink2); line-height: 1.45; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.made-empty p { margin: 0; }
+.made-empty ul { margin: 0; padding-left: 18px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--ink); }
+.made-current > .icard-wrap { width: 100%; }
+.made-current .app-more { display: none; }
+.made-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); text-align: left; cursor: pointer; }
+.made-row:hover { border-color: var(--line2); }
+.made-k { flex: none; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ai); width: 92px; }
+.made-v { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.made-go { flex: none; font-size: 12.5px; font-weight: 800; color: var(--primary-dark); }
+.part-inline { max-width: 92%; width: 100%; }
+.part-inline .part-card { box-shadow: var(--shadow); }
+@media (prefers-reduced-motion: reduce) { .fsec-caret { transition: none; } }

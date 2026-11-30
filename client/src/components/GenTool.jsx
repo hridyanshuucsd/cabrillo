@@ -18,8 +18,8 @@ export function GenTool({ t, g, send, compact }) {
     <div className={`card-ai gentool ${compact ? 'compact' : ''} ${t.refining ? 'refining' : ''}`} id={compact ? undefined : `tool-${t.id}`} role="group" aria-label={compact ? `In the chat: ${t.title}` : t.title}>
       <div className="card-ai-body">
         <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
-          <div className="grow"><strong className="ride-title">{t.title}</strong><div className="tiny muted">{t.refining ? 'The AI is fine-tuning this…' : `Made by ${t.by}${t.closed ? ' · closed' : ''}`}</div></div>
-          {!g.deal && <button className="linkbtn small" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Done' : 'Change'}</button>}
+          <div className="grow"><strong className="ride-title">{t.title}</strong><div className="tiny muted">{t.refining ? 'The AI is fine-tuning this…' : b0.field ? `Made by ${t.by} · a vote here is your pick for the plan` : `Made by ${t.by}${t.closed ? ' · closed' : ''}`}</div></div>
+          {!g.deal && !b0.field && <button className="linkbtn small" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Done' : 'Change'}</button>}
         </div>
         {menu && (
           <div className="gen-menu">
@@ -71,7 +71,7 @@ function Block({ b, bi, g, locked, answer, edit }) {
             </button>
           );
         })}
-        <AddOption bi={bi} edit={edit} locked={locked} n={b.options.length} />
+        {!b.field && <AddOption bi={bi} edit={edit} locked={locked} n={b.options.length} />}
         <div className="tiny muted">{answered} of {g.players.length} answered{b.multi ? ' · pick any' : ''}</div>
       </div>
     );

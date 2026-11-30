@@ -4,6 +4,7 @@ import { api, emit, getSocket, msToClock, mmss, useCountdown, useSocketEvent } f
 import TopBar from '../components/Brand.jsx';
 import { PlanCard, InlineCard, IdeaCard } from '../components/Cards.jsx';
 import { MakeSheet } from '../components/GenTool.jsx';
+import { FullBoard, MadePanel, PartCard, madeItems } from '../components/StudyBoard.jsx';
 import PlanBoard, { Options, PartWidget, CalendarLinks, FlexToggle } from '../components/Board.jsx';
 import { emit as emitAck } from '../lib.js';
 
@@ -139,6 +140,18 @@ const AI_HELP = {
   ask: 'The AI at this table stays quiet unless you ask it. Turn on the AI button next to the message box, or start a message with @AI. It never votes.'
 };
 
+// In a study round, how the side of the screen works (study.js).
+const SIDE_LINE = {
+  board: 'everything you need is on the board beside the chat from the start.',
+  ask: 'the side of the screen starts empty, and the AI builds what you ask for.',
+  auto: 'the side of the screen starts empty, and the AI brings up what you need as you talk.'
+};
+const HOW_FIRST = {
+  board: ['Talk it through, or tap.', 'Say what you want, or open a section of the board and tap your pick. Everything is already there.'],
+  ask: ['Talk it through, and ask for what you need.', 'When you want a map, a time grid or a poll, ask: write "@AI show the map", "@AI make a poll for when", or tap + and describe it.'],
+  auto: ['Talk it through.', 'As you talk, the AI brings up maps, time grids and polls beside the chat. Tap in them to pick. You can also ask it for anything.']
+};
+
 // ---------- step 1: briefing ----------
 // Three short screens while the table fills: the task, your private limit (keep it, swap it, or write your own),
 // and how the chat works. Then Ready.
@@ -151,8 +164,8 @@ function Briefing({ g, send, left }) {
   const forming = g.stage === 'forming';
   const empty = forming ? Math.max(0, g.target - humans.length) : 0;
   const l = g.me.limit;
-  const broker = !!g.study?.structure.broker;
-  const steps = broker ? 4 : 3;
+  const ui = g.study?.ui;
+  const steps = 3;
   const status = forming ? `${humans.length} of ${g.target} here` : `Chat opens in ${mmss(left)}`;
   const head = (title, n) => (
     <header className="lobby-head">
@@ -164,12 +177,12 @@ function Briefing({ g, send, left }) {
     </header>
   );
   const dots = <div className="steps" aria-hidden="true">{Array.from({ length: steps }, (_, i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>;
-  const howStep = broker ? 3 : 2;
+  const howStep = 2;
   const structureCard = g.study && (
     <section className="structure-card" aria-label="How the AI works this round">
       <span className="label">This round: {g.study.structure.name}</span>
       <span>{g.study.structure.blurb}</span>
-      {g.study.round > 1 && <span className="small muted">Same you, same group. A new plan to make and a new private limit.</span>}
+      {g.study.round > 1 && <span className="small muted">Same you, same group, same kind of plan. New details, and a new private limit of the same kind as before.</span>}
     </section>
   );
 
@@ -211,7 +224,7 @@ function Briefing({ g, send, left }) {
         <section className="card stack" style={{ gap: 10 }}>
           <p style={{ margin: 0, fontSize: 16.5 }}>{g.task.prompt}</p>
           <span className="label">Along the way you will settle</span>
-          <div className="small">{g.task.fields.map((f) => f.name).join(', ')}. One person starts the chat; the plan board fills in as you talk.</div>
+          <div className="small">{g.task.fields.map((f) => f.name).join(', ')}. One person starts the chat; {ui ? SIDE_LINE[ui] : 'the plan board fills in as you talk.'}</div>
           {g.me.home && <><span className="label">Where you start from</span><div className="small">For this game you live in <strong>{g.me.home}</strong>. The plan board shows how long each way of getting there takes from your home, and what it costs.</div></>}
           {g.task.info?.length > 0 && <><span className="label">Good to know</span><GoodToKnow g={g} /></>}
         </section>
@@ -245,37 +258,18 @@ function Briefing({ g, send, left }) {
           </div>
         )}
         {!writing && <div className="sticky-foot stack" style={{ gap: 4 }}>
-          <button className="btn block" onClick={() => setStep(2)}>{g.study ? (broker ? 'Next: tell the AI what you want' : 'Next') : l.custom ? 'Keep my own limit' : 'Keep this limit'}</button>
+          <button className="btn block" onClick={() => setStep(2)}>{g.study ? 'Next' : l.custom ? 'Keep my own limit' : 'Keep this limit'}</button>
           <button className="linkbtn center" onClick={() => setStep(0)}>Back</button>
         </div>}
-      </>}
-
-      {broker && step === 2 && <>
-        {head('Tell the AI privately', 3)}
-        {dots}
-        <section className="card stack" style={{ gap: 10 }}>
-          <p className="small" style={{ margin: 0 }}>Only the AI sees this. It also knows your private limit. It will open the chat with plans that fit everyone, without saying who wanted what.</p>
-          {g.task.fields.filter((f) => f.id !== 'travel' && !f.personal).map((f) => (
-            <div key={f.id} className="stack" style={{ gap: 6 }}>
-              <strong className="small">{f.name}</strong>
-              <div className="dish-palette">{f.options.map((o) => <button key={o.id} className={`dish-pick ${g.study.intake[f.id] === o.id ? 'on' : ''}`} aria-pressed={g.study.intake[f.id] === o.id} onClick={() => send('game:intake', { field: f.id, option: o.id })}>{o.name}</button>)}</div>
-            </div>
-          ))}
-          <span className="tiny muted">Skip any part you do not mind about.</span>
-        </section>
-        <div className="sticky-foot stack" style={{ gap: 4 }}>
-          <button className="btn block" onClick={() => setStep(3)}>Next</button>
-          <button className="linkbtn center" onClick={() => setStep(1)}>Back</button>
-        </div>
       </>}
 
       {step === howStep && <>
         {head('How the chat works', howStep + 1)}
         {dots}
         <section className="card stack how">
-          <div className="how-row"><span className="how-n">1</span><span><strong>Talk it through, or tap.</strong> Say what you want, or tap a part of the plan above the chat. Fine with more than one option? Say so ("Friday or Saturday works", "I am flexible"), or mark them on the board.</span></div>
+          <div className="how-row"><span className="how-n">1</span>{ui ? <span><strong>{HOW_FIRST[ui][0]}</strong> {HOW_FIRST[ui][1]}</span> : <span><strong>Talk it through, or tap.</strong> Say what you want, or tap a part of the plan above the chat. Fine with more than one option? Say so ("Friday or Saturday works", "I am flexible"), or mark them on the board.</span>}</div>
           <div className="how-row"><span className="how-n">2</span><span><strong>Your limit is yours to share.</strong> Tap "Your private limit" at any time. You can say it yourself, or ask the AI to pass it on with your name or without it.</span></div>
-          <div className="how-row"><span className="how-n ai">AI</span><span>{g.study ? g.study.structure.blurb : AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.</span></div>
+          <div className="how-row"><span className="how-n ai">AI</span><span>{g.study ? 'In the chat the AI keeps track of the plan and answers when you write @AI. It does not post anything else on its own.' : `${AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.`}</span></div>
           {g.study
             ? <div className="how-row"><span className="how-n">3</span><span><strong>About {g.study.minutes || 10} minutes.</strong> The plan locks when everyone taps Accept, or the round ends when time runs out. A short survey follows.</span></div>
             : <div className="how-row"><span className="how-n">3</span><span><strong>No timer.</strong> The plan is what most of the table wants. It locks when everyone taps Accept.</span></div>}
@@ -296,6 +290,8 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
   const [ask, setAsk] = useState('off');    // 'off' | 'group' (everyone sees the question) | 'private' (only you do)
   const wide = useWide();
   const [focusId, setFocusId] = useState(null); // on a laptop: the card shown on the right (a chat message id)
+  const ui = g.study?.ui || null; // a study round: 'board' (everything from the start), 'ask' or 'auto' (see StudyBoard.jsx)
+  const made = ui && ui !== 'board' ? madeItems(g).length : 0;
   const close = () => setSheet(null);
   // On a phone the board is out of sight, so a change someone else makes shows for a few seconds above the message box.
   const [toast, setToast] = useState(null);
@@ -334,26 +330,28 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
               <div className="appbar-sub">{g.study ? `Round ${g.study.round} of ${g.study.of} · ${g.study.structure.name}` : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
             </div>
             {g.study?.endsAt && <RoundClock endsAt={g.study.endsAt} serverNow={g.serverNow} />}
-            {!wide && <button className="btn small" onClick={() => openBoard()}>Plan board</button>}
-            {wide && g.mode === 'listen' && <button className={`ai-status ${g.pausedBy ? 'paused' : ''}`} onClick={() => setSheet({ type: 'ai' })} aria-label="How much the AI chimes in"><span className="dot-live" aria-hidden="true" />{g.pausedBy ? 'AI paused' : `AI · ${STYLE_NAME[g.aiStyle] || 'Light'}`}</button>}
+            {!wide && <button className="btn small" onClick={() => openBoard()}>{ui && ui !== 'board' ? `Cards${made ? ` (${made})` : ''}` : 'Plan board'}</button>}
+            {wide && g.mode === 'listen' && !ui && <button className={`ai-status ${g.pausedBy ? 'paused' : ''}`} onClick={() => setSheet({ type: 'ai' })} aria-label="How much the AI chimes in"><span className="dot-live" aria-hidden="true" />{g.pausedBy ? 'AI paused' : `AI · ${STYLE_NAME[g.aiStyle] || 'Light'}`}</button>}
             <button className="btn ghost small" onClick={() => setSheet({ type: 'info' })}>Task</button>
           </div>
         </header>
         {!online && <Offline />}
-        {!keyboard && !wide && <Board g={g} open={setSheet} openBoard={openBoard} wide={wide} />}
+        {!keyboard && !wide && (!ui || ui === 'board') && <Board g={g} open={setSheet} openBoard={openBoard} wide={wide} showAll={ui === 'board'} />}
         <Messages wide={wide} onFocus={setFocusId} g={g} send={send} typers={typers} sayMyself={sayMyself} share={share} followUp={() => setAsk('private')} openLimit={() => setSheet({ type: 'limit' })} openField={(id) => setSheet({ type: 'field', id })} openBoard={openBoard} onAccept={onAccept} />
         {!keyboard && <Waiting g={g} openBoard={openBoard} />}
         <div className="dock">
           {toast && !wide && !sheet && <button className="board-toast" onClick={() => { setToast(null); openBoard(); }}><span className="grow">{toast}</span><span className="bt-open">Board</span></button>}
-          {!keyboard && <IdeaChip g={g} send={send} />}
+          {!keyboard && ui !== 'board' && <IdeaChip g={g} send={send} />}
           {!keyboard && (wide ? <LimitLine g={g} open={setSheet} humans={humans} send={send} /> : <BottomBar g={g} send={send} open={setSheet} humans={humans} />)}
-          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={() => setSheet({ type: 'make' })} />
+          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={ui === 'board' ? null : () => setSheet({ type: 'make' })} />
         </div>
       </div>
-      {wide && <aside className="board-col" aria-label="Plan board"><FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} /></aside>}
+      {wide && <aside className="board-col" aria-label="Plan board">{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} />
+        : ui ? <MadePanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} />
+        : <FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} />}</aside>}
 
       {sheet?.type === 'field' && <FieldSheet g={g} send={send} id={sheet.id} onClose={close} openBoard={openBoard} />}
-      {sheet?.type === 'board' && <BoardSheet g={g} send={send} onClose={close} onAccept={onAccept} />}
+      {sheet?.type === 'board' && <BoardSheet g={g} send={send} onClose={close} onAccept={onAccept} ui={ui} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} />}
       {sheet?.type === 'limit' && <LimitSheet g={g} onClose={close} sayMyself={sayMyself} share={share} />}
       {sheet?.type === 'info' && <InfoSheet g={g} send={send} onClose={close} humans={humans} />}
       {sheet?.type === 'accept' && <AcceptSheet g={g} send={send} onClose={close} open={setSheet} />}
@@ -365,11 +363,12 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
 
 // The plan, live above the chat. At listening tables the AI fills it in from the chat; taps count everywhere.
 const STYLE_NAME = { quiet: 'Quiet', light: 'Light', active: 'Active' };
-function Board({ g, open, openBoard, wide }) {
-  const listen = g.mode === 'listen';
+function Board({ g, open, openBoard, wide, showAll }) {
+  const listen = g.mode === 'listen' && !g.study;
   const paused = listen && !!g.pausedBy;
-  // Parts show up here once someone brings them up; the rest wait behind one chip.
-  const [all, setAll] = useState(false);
+  // Parts show up here once someone brings them up; the rest wait behind one chip. (The study's full board shows all.)
+  const [allTapped, setAll] = useState(false);
+  const all = allTapped || !!showAll;
   const seen = all ? g.panel : g.panel.filter((f) => f.seen), later = g.panel.length - g.panel.filter((f) => f.seen).length;
   return (
     <section className="board" aria-label="The plan so far">
@@ -411,13 +410,15 @@ function FieldSheet({ g, send, id, onClose, openBoard }) {
   );
 }
 
-function BoardSheet({ g, send, onClose, onAccept }) {
+function BoardSheet({ g, send, onClose, onAccept, ui, onMake }) {
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet tall" role="dialog" aria-modal="true" aria-label="The plan so far" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grab" aria-hidden="true" />
-        <div className="sheet-body stack"><PlanBoard g={g} send={send} onAccept={onAccept} onClose={onClose} /></div>
+        <div className="sheet-body stack">{ui === 'board' ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><FullBoard g={g} send={send} onAccept={onAccept} /></>
+          : ui ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><MadePanel g={g} send={send} onAccept={onAccept} focusId={null} setFocusId={() => {}} onMake={onMake} /></>
+          : <PlanBoard g={g} send={send} onAccept={onAccept} onClose={onClose} />}</div>
       </div>
     </div>
   );
@@ -658,7 +659,7 @@ function Reacts({ m, send }) {
 // What the AI noted from a message, without the writer's own name: "Ramen in Hillcrest", "not Saturday", "Flexible on budget".
 const savedText = (x, who) => x.startsWith(`${who} → `) ? x.slice(who.length + 3) : x.startsWith(`${who}: `) ? x.slice(who.length + 2)
   : x.startsWith(`${who} can go either way on `) ? `Flexible on ${x.slice(who.length + 22)}` : x.startsWith(`${who} is firm on `) ? `Firm on ${x.slice(who.length + 12)}` : x;
-const CARD_LABEL = { ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates', gen: 'Made for the group' };
+const CARD_LABEL = { part: 'Part of the plan', ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates', gen: 'Made for the group' };
 function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openField, openBoard, openLimit, wide, onFocus }) {
   const [picker, setPicker] = useState(null);
   const box = useRef(null);
@@ -686,6 +687,9 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
         {g.chat.map((m, i) => {
           // Cards work right in the chat (the plan board keeps them too). The movie card shows once: the latest one.
           if ((m.kind === 'cinema' || m.kind === 'plates') && g.chat.some((x) => x.kind === m.kind && x.id > m.id)) return null;
+          if (m.kind === 'part') return wide
+            ? <div key={m.id} className="m-row ai first"><span className="avatar ai" aria-hidden="true">AI</span><button className="card-ref" onClick={() => onFocus(m.id)}><span className="card-ref-k">{CARD_LABEL.part}</span><span className="card-ref-v">{m.text}</span><span className="card-ref-go">On the right ›</span></button></div>
+            : <div key={m.id} className="m-row ai first"><span className="avatar ai" aria-hidden="true">AI</span><div className="icard-wrap part-inline"><PartCard g={g} send={send} field={m.field} /></div></div>;
           if (m.kind === 'booking' || m.kind === 'bill' || m.kind === 'map' || m.kind === 'cinema' || m.kind === 'plates' || m.kind === 'gen') {
             const bk = m.kind === 'booking' ? (g.bookings || []).find((x) => x.id === m.bookingId) : null;
             const mp = m.kind === 'map' ? (g.maps || []).find((x) => x.id === m.mapId) : null;
@@ -852,7 +856,7 @@ function Composer({ g, send, draft, ask, setAsk, onMake }) {
         </div>
       )}
       <div className="composer-row">
-        <button type="button" className="make-btn" aria-label="Make a poll or other tool" title="Make a poll, ranking, sign-up and more" disabled={!!g.deal} onMouseDown={(e) => e.preventDefault()} onClick={onMake}>+</button>
+        {onMake && <button type="button" className="make-btn" aria-label="Make a poll or other tool" title="Make a poll, ranking, sign-up and more" disabled={!!g.deal} onMouseDown={(e) => e.preventDefault()} onClick={onMake}>+</button>}
         <button type="button" className={`ai-toggle ${ask !== 'off' ? 'on' : ''}`} aria-pressed={ask !== 'off'} aria-label="Ask AI" onMouseDown={(e) => e.preventDefault()} onClick={() => setAsk(ask === 'off' ? lastKind.current : 'off')}>AI</button>
         <input ref={input} type="text" value={text} maxLength={300} aria-label="Message" enterKeyHint="send" autoComplete="off" autoCorrect="on" disabled={!!g.deal}
           placeholder={ask === 'private' ? 'Ask the AI privately' : ask === 'group' ? 'Ask the AI in the group' : 'Message, or @AI to ask'}
@@ -953,7 +957,7 @@ function RoundSurvey({ g }) {
   return (
     <section className="card stack">
       <h2 style={{ margin: 0 }}>About this round</h2>
-      <p className="small muted" style={{ margin: 0 }}>About the {s.structure.name} and how your group decided. Under a minute.</p>
+      <p className="small muted" style={{ margin: 0 }}>This round: {s.structure.name}. How did it go? Under a minute.</p>
       {s.items.map(([k, q]) => <Seven key={k} q={q} value={a[k]} onPick={(n) => setA({ ...a, [k]: n })} />)}
       <label className="field small">One thing you would change about how the AI worked this round (optional)<textarea value={a.change} maxLength={1000} onChange={(e) => setA({ ...a, change: e.target.value })} /></label>
       {err && <div className="error">{err}</div>}
