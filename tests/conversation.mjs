@@ -94,7 +94,8 @@ async function play(label, { key, bad, mode = 'listen' }) {
   // ----- the whole chat -----
   const texts = t.chat.filter((m) => !m.to && m.from !== me.pcode).map((m) => m.text);
   ck('no player code appears in anything the app or the AI players wrote', !texts.some((x) => CODE.test(x)), texts.filter((x) => CODE.test(x)).join(' | '));
-  ck('no emoji or long dash in what AI players wrote', !aiLines().some((m) => /[—–]|\p{Extended_Pictographic}/u.test(m.text)));
+  // With a model, AI players write however they like (Nov 30: no restrictions); the app's own lines have no emoji or long dash.
+  ck('no emoji or long dash in the app\'s own AI player lines', key || !aiLines().some((m) => /[—–]|\p{Extended_Pictographic}/u.test(m.text)));
   // With a model, AI players say as much as they want (Nov 26); the app's own lines stay short.
   ck('scripted AI player messages are short', key || aiLines().every((m) => m.text.length <= 150), JSON.stringify(aiLines().filter((m) => m.text.length > 150).map((m) => m.text)));
   for (const p of [ari, kai]) {
@@ -110,7 +111,8 @@ async function play(label, { key, bad, mode = 'listen' }) {
   const mine = t.viewFor('u1').chat;
   ck('"Me too" is never offered for a part the person already picked or that is settled', !mine.some((m) => (m.sup || []).some((x) => t.prefs[me.pcode][x.field] || row(x.field).status === 'agreed')));
   const run = (() => { let best = 0, n = 0; for (const m of t.chat) { if (m.to || !['chat', 'limit', 'question', 'pick'].includes(m.kind)) continue; const w = t.byCode(m.from); if (w && !w.isAI) n = 0; else if (w && m.kind !== 'pick') best = Math.max(best, ++n); } return best; })();
-  ck(key ? 'AI players talk among themselves at most six messages before waiting for a person' : 'scripted AI players never write more than three messages in a row', run <= (key ? 6 : 3), `${run} in a row`);
+  // With a model there is no cap on AI players talking among themselves (Nov 30); the app's own lines stop at three.
+  ck('scripted AI players never write more than three messages in a row', key || run <= 3, `${run} in a row`);
 
   t.accept('u1', true);
   await until(() => t.stage === 'done', 3000);

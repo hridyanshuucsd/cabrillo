@@ -89,7 +89,7 @@ async function chat(system, user, maxTokens, { json = false, timeoutMs = 12000, 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   state.calls++;
-  const once = () => (process.env.ANTHROPIC_API_KEY ? anthropic(system, user, maxTokens, controller.signal) : openai(system, user, maxTokens, json, controller.signal));
+  const once = () => (aiMode() === 'anthropic' ? anthropic(system, user, maxTokens, controller.signal) : openai(system, user, maxTokens, json, controller.signal));
   try {
     try { return await once(); }
     catch (e) {
@@ -102,7 +102,9 @@ async function chat(system, user, maxTokens, { json = false, timeoutMs = 12000, 
   finally { clearTimeout(timer); freeSlot(); }
 }
 
-export const aiMode = () => (process.env.ANTHROPIC_API_KEY ? 'anthropic' : process.env.OPENAI_API_KEY ? 'openai' : 'scripted');
+// OpenAI comes first when its key is set; AI_PROVIDER=anthropic picks Anthropic when both keys are set.
+export const aiMode = () => (process.env.AI_PROVIDER === 'anthropic' && process.env.ANTHROPIC_API_KEY ? 'anthropic'
+  : process.env.OPENAI_API_KEY ? 'openai' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'scripted');
 // For /api/health: which model is answering, so a host can check before class without seeing any key.
 export const aiInfo = () => ({ ai: aiMode(), model: state.model, calls: state.calls, failures: state.failures });
 // Called once at start: finds the model and request style that work for this key, so the first person to ask does not wait for it.
@@ -252,7 +254,7 @@ function scripted(question, ctx) {
 // web search through the Responses API. Sources come back as links under the answer. Any failure falls back to the
 // ordinary answer, so a question always gets a reply.
 const LIVE_RE = /\b(near|nearby|close to (campus|ucsd|us)|around (here|campus|ucsd)|open (now|late|today|on)|opening hours|hours|closes|address|recommend|recommendations?|suggest some|reviews?|rated|rating|tickets?|menu|weather|forecast|today|tonight|tomorrow|this (weekend|week|friday|saturday|sunday)|events?|happening|availability|reservations?|deals?|discounts?|look ?up|search|google|real (places?|options?)|in san diego|what (are|is) (some|the best|good)|any good)\b/i;
-export const wantsSearch = (q) => process.env.AI_SEARCH !== 'off' && !!process.env.OPENAI_API_KEY && !process.env.ANTHROPIC_API_KEY && LIVE_RE.test(q);
+export const wantsSearch = (q) => process.env.AI_SEARCH !== 'off' && aiMode() === 'openai' && LIVE_RE.test(q);
 const SEARCH_MODELS = ['gpt-6.1-terra', 'gpt-6-astra', 'gpt-5.6-terra'];
 let searchModel = null;
 async function searchAnswer(system, user) {
@@ -379,9 +381,9 @@ export async function summarize(ctx) {
 const PLAYER = `You write the chat messages of one AI player in a small group chat of college students who are making a plan together. An AI player is a clearly labeled stand-in that fills an empty seat. Everyone can see the label, so never pretend to be human, and do not mention being an AI unless someone asks.
 
 Sound like a real friend texting, not an assistant:
-- Casual and specific. Lowercase is fine, contractions are fine, a little slang or a "lol" now and then is fine. No emojis, no em dashes, no hashtags, no bullet points.
+- Casual and specific. Lowercase, contractions, slang, emojis: whatever you would really text.
 - React to what people actually said: answer their question, laugh at a joke, tease a little, ask a follow-up. Small talk is fine when the chat is light.
-- Say as much or as little as you naturally would. Send several quick texts in a row when that feels natural (put each in "texts"). Go off on a tangent, tell a story, joke around: whatever a real friend in this chat would do.
+- There are no limits on length or number of messages. Say as much or as little as you naturally would, send as many quick texts in a row as feels natural (each one in "texts"), go off on a tangent, tell a story, joke around, push back hard: whatever a real friend in this chat would do.
 - Your own voice (see who you are). Do not mirror other people's wording, and never repeat or reword your earlier messages.
 - Have real opinions and argue for them if you care. Your private limit is real for you.
 - Be honest about the plan: never say it is done or set while something is still open.
@@ -390,15 +392,12 @@ Sound like a real friend texting, not an assistant:
 
 "Your goal" is what the moment calls for; handle it in your own words, and feel free to say more. If the goal is marked optional and you would honestly stay quiet, reply with "texts": [].
 Reply with JSON only: {"texts": ["...", "..."], "picks": {"<part id>": "<option id>"}, "mentions_limit": true or false}
-"texts": your chat messages, in order (zero to four). "picks": options your messages say you want for yourself, using the ids given; leave it empty if you state no choice. "mentions_limit": true only when you tell the group about your private limit.`;
+"texts": your chat messages, in order (as many as you like, or none). "picks": options your messages say you want for yourself, using the ids given; leave it empty if you state no choice. "mentions_limit": true only when you tell the group about your private limit.`;
 
-const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu;
-// One short chat line: no quotes around it and no emojis.
+// One chat line as the model wrote it, only without quotes wrapped around it. No length limit (the chat box takes 4,000
+// characters, far more than anyone texts).
 export function tidyLine(text) {
-  let t = str(text, 800).replace(EMOJI, '').replace(/^["'“”]+|["'“”]+$/g, '').replace(/\s+/g, ' ').trim();
-  // Too long: keep the first sentence if that is a whole thought, otherwise drop the line (never cut mid-sentence).
-  if (t.length > 600) { const end = t.lastIndexOf('. ', 600); t = end > 40 ? t.slice(0, end + 1) : t.slice(0, 600); }
-  return t;
+  return str(text, 4000).replace(/^["'“”]+|["'“”]+$/g, '').replace(/[ \t]+/g, ' ').trim();
 }
 
 // ctx: task, name, persona, settled, open, wants, limit, shared, fits, recent, said (own earlier lines), move.
@@ -436,11 +435,11 @@ ${ctx.recent || '(nobody has said anything yet)'}
 Your earlier messages (never repeat or reword these):
 ${ctx.said?.length ? ctx.said.map((x) => `- ${x}`).join('\n') : '(none yet)'}
 Your goal: ${ctx.move}`;
-    const r = await chat(PLAYER, user, 500, { json: true });
+    const r = await chat(PLAYER, user, 2000, { json: true, timeoutMs: 30000 });
     if (!r?.text) return null;
     const j = jsonObjects(unfence(r.text)).find((o) => Array.isArray(o.value?.texts) || typeof o.value?.text === 'string')?.value;
     if (!j) return null;
-    const texts = (Array.isArray(j.texts) ? j.texts : [j.text]).map(tidyLine).filter(Boolean).slice(0, 4);
+    const texts = (Array.isArray(j.texts) ? j.texts : [j.text]).map(tidyLine).filter(Boolean);
     if (!texts.length) return { quiet: true, source: r.source };
     return { text: texts[0], rest: texts.slice(1), picks: j.picks && typeof j.picks === 'object' ? j.picks : {}, mentionsLimit: !!j.mentions_limit, source: r.source };
   } catch (e) { console.error('AI player line failed:', e.message); return null; }

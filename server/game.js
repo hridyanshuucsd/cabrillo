@@ -619,7 +619,7 @@ export class Table {
   }
 
   say(key, text, opts) {
-    const p = this.player(key); text = String(text || '').trim().slice(0, 300);
+    const p = this.player(key); text = String(text || '').trim().slice(0, p?.isAI ? 4000 : 300); // people type up to 300; AI players have no limit worth the name
     if (!p || !text || this.stage !== 'chat') return;
     if (ASK_AI.test(text)) return this.ask(key, text);
     if (!p.isAI && this.tooFast(p)) return;
@@ -2117,7 +2117,7 @@ export class Table {
     if (now - Math.max(this.lastChatAt || this.stageStartedAt, this.lastTypingAt || 0) < sec(28) || now - (this.lastNudgeAt || 0) < sec(45)) return;
     if (!this.humans().some((h) => h.msgs > 0 || h.picks > 0) && now - this.stageStartedAt < sec(75)) return;
     const p = [...ais].sort((a, b) => (a.lastMsgAt || 0) - (b.lastMsgAt || 0))[0];
-    if (this.llmPlayers() && this.aiRun() < 3) { // a quiet chat: an AI player says whatever it would, as often as the chat goes quiet
+    if (this.llmPlayers()) { // a quiet chat: an AI player says whatever it would, as often as the chat goes quiet
       this.lastNudgeAt = now;
       return this.aiPlayerSpeak(p, { reason: 'idle' }).catch((e) => console.error('AI player idle line failed:', e.message));
     }
@@ -2356,8 +2356,9 @@ export class Table {
     const lim = this.limitOf(p), mine = this.prefs[p.pcode] || {};
     if (!text || text.length < 2) return { why: 'empty' };
     if (/\b[pa]0\d\b/i.test(text)) return { why: 'a player code' };
+    // the one check on a model's lines: an exact copy of its own earlier words, or of what someone just said, is a glitch,
+    // not something a friend would text (a stuck model sends "works for me" five times)
     if (!scripted && (p.saidAll || new Set()).has(text.trim().toLowerCase())) return { why: 'word for word what it said before' };
-    // two players sending the very same words in a row reads like a bot, not a friend
     if (!scripted && this.chat.filter((x) => !x.to && ['chat', 'limit'].includes(x.kind)).slice(-3).some((x) => x.from !== p.pcode && x.text.trim().toLowerCase() === text.trim().toLowerCase())) return { why: 'word for word what someone just said' };
     if (!scripted) {
       // A model's lines are not filtered: it says what it wants. The board only counts options it names and that
@@ -2411,7 +2412,7 @@ export class Table {
   async aiPlayerSpeak(p, o = {}) {
     if (this.stage !== 'chat' || this.deal || p.speaking) return;
     if (o.reason === 'open' && p.msgs > 0) return;
-    if (o.to?.isAI && this.aiRun() >= 6) return; // AI players answering each other wait for a person after a while
+    if (o.to?.isAI && !this.llmPlayers() && this.aiRun() >= 6) return; // scripted AI players answering each other wait for a person after a while
     p.speaking = true;
     try {
       const startSeq = this.seq;
@@ -2481,7 +2482,7 @@ export class Table {
       this.pushChat({ from: p.pcode, name: p.name, kind: reveal ? 'limit' : 'chat', text: out.text, ...(said.length ? { sup: said } : {}), ...(savedAI.length ? { saved: savedAI } : {}) });
       this.log(p.pcode, 'chat_message', { text: out.text, length: out.text.length, ai_player: o.reason, move: m.kind, source, picks, ...(dropped ? { model_line_dropped: dropped } : {}) });
       this.afterChange();
-      if (this.llmPlayers() && this.aiRun() < 6 && Math.random() < 0.45) setTimeout(() => this.queueAiReplies(p, [out.text, ...(out.rest || [])].join(' '), []), 0);
+      if (this.llmPlayers() && Math.random() < 0.45) setTimeout(() => this.queueAiReplies(p, [out.text, ...(out.rest || [])].join(' '), []), 0);
       // more quick texts, the way people send a few short messages instead of one long one
       for (const more of out.rest || []) {
         this.typing(p.key);
