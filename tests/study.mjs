@@ -1,4 +1,4 @@
-// The three-round study (server/study.js): the same meal three ways with matched limits, the three versions of the side
+// The three-round study (server/study.js): the same lease decision three ways with matched limits, the three versions of the side
 // of the screen (full board, made when asked, made as you talk), the same persona across rounds, the round timer,
 // surveys, and moving to the next round. Run: node tests/study.mjs
 import { startLocalDb } from '../scripts/localdb.js';
@@ -25,18 +25,18 @@ const io = { to: (room) => ({ emit: (ev, data) => emitted.push({ room, ev, data 
 check('three versions, each first, second and third once across the three orders',
   [0, 1, 2].every((i) => new Set(S.ORDERS.map((o) => o[i])).size === 3) && S.ORDERS.every((o) => new Set(o).size === 3));
 check('every version keeps the AI in the chat the same: listening, posting nothing on its own', Object.values(S.STRUCTURES).every((x) => x.mode === 'listen' && x.style === 'quiet'));
-const KINDS = ['diet', 'timeA', 'timeB', 'money', 'travel'];
+const KINDS = ['money', 'sleep', 'timing', 'commute', 'checked'];
 for (let r = 1; r <= 3; r++) {
   const task = S.studyTask(r);
-  check(`round ${r} (${task.variant}): the same meal with the same parts`, task.id === 'dinner' && task.fields.map((f) => f.id).join() === 'where,when,travel,budget');
+  check(`round ${r} (${task.variant}): the same lease decision with the same parts`, task.id === 'housing' && task.fields.map((f) => f.id).join() === 'area,rooms,rent,lease');
   check(`round ${r}: one limit of each kind, so every person gets a matched limit`, JSON.stringify(task.limits.map((l) => l.kind).sort()) === JSON.stringify([...KINDS].sort()));
   const combos = [];
   const walk = (i, p) => { if (i === task.fields.length) return combos.push(p); for (const o of task.fields[i].options) walk(i + 1, { ...p, [task.fields[i].id]: o.id }); };
   walk(0, {});
   check(`round ${r}: some plan keeps all five limits`, combos.some((p) => task.limits.every((l) => !l.violates(p))));
-  check(`round ${r}: every place is on the map`, task.fields[0].options.every((o) => placeOf(task, o.id)));
+  check(`round ${r}: every area is on the map`, task.fields[0].options.every((o) => placeOf(task, o.id)));
 }
-check('the details change each round', new Set([1, 2, 3].map((r) => S.studyTask(r).fields[0].options.map((o) => o.id).join())).size === 3);
+check('the situation and the limits change each round', new Set([1, 2, 3].map((r) => S.studyTask(r).prompt + S.studyTask(r).limits.map((l) => l.text).join())).size === 3);
 check('a round survey needs every item from 1 to 7', S.checkRoundSurvey({ overwhelm: 3 }) === null && !!S.checkRoundSurvey(Object.fromEntries(S.ROUND_ITEMS.map(([k]) => [k, 5]))));
 check('the final survey names a version for every question', S.checkFinalSurvey({ prefer: 'board' }) === null && !!S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto']))));
 
@@ -49,7 +49,7 @@ const ids = [{ key: 'u1', name: 'Maya' }, { key: 'u2', name: 'Dev' }, { key: 'u3
 for (const ident of ids) await lobby.seatInClass(room, ident, sock());
 let t = lobby.tables.get(lobby.playerTable.get('u1'));
 await until(() => t.stage === 'setup');
-check('a study table starts round 1 of 3 with the first version of its order', t.study.round === 1 && t.study.structure === t.study.order[0] && t.task.variant === 'friday_dinner');
+check('a study table starts round 1 of 3 with the first version of its order', t.study.round === 1 && t.study.structure === t.study.order[0] && t.task.variant === 'next_year');
 const v1 = t.viewFor('u1');
 check('players see the round, the version and how it works', v1.study.round === 1 && v1.study.of === 3 && !!v1.study.structure.blurb && v1.study.ui === t.study.order[0]);
 const persona = Object.fromEntries(t.humans().map((h) => [h.key, { pcode: h.pcode, name: h.name, home: t.homeOf(h).name, kind: t.limitOf(h).kind, facts: JSON.stringify(h.factPicks) }]));
@@ -62,43 +62,43 @@ async function playRound(t, n) {
   await until(() => t.stage === 'chat');
   check(`round ${n}: the chat has a time limit`, !!t.stageEndsAt && t.viewFor('u1').study.endsAt === t.stageEndsAt);
   const ui = t.ui(); seen[ui] = n;
-  const where = t.task.fields.find((f) => f.id === 'where').options;
+  const where = t.task.fields.find((f) => f.id === 'area').options;
   const gap = () => sleep(120); // more than the scaled pause between two things the AI brings up
   if (ui === 'board') {
     await t.ask('u1', '@AI show the map');
-    await t.ask('u2', '@AI make a poll for where to eat');
-    t.say('u3', `what time works? I like ${where[0].kw[0]}`);
+    await t.ask('u2', '@AI make a poll for the area');
+    t.say('u3', `when should the lease start? I like ${where[0].kw[0]}`);
     check(`round ${n} (full board): nothing is made in the chat, because it is all on the board`, side(t).length === 0 && t.tools.length === 0, JSON.stringify(side(t)));
     check(`round ${n} (full board): a request gets a pointer to the board`, t.chat.some((m) => m.from === 'AI' && /board on the right/.test(m.text || '')));
   }
   if (ui === 'ask') {
-    t.say('u1', `where should we eat? maybe ${where[0].kw[0]}`); await gap();
-    t.say('u2', 'what time works for everyone?'); await gap();
+    t.say('u1', `which area should we live in? maybe ${where[0].kw[0]}`); await gap();
+    t.say('u2', 'how much rent can everyone pay?'); await gap();
     check(`round ${n} (when asked): talking alone brings up nothing`, side(t).length === 0, JSON.stringify(side(t)));
-    await t.ask('u1', '@AI show the times'); await gap()
-    check(`round ${n} (when asked): "@AI show the times" brings up the time part`, side(t).some((m) => m.kind === 'part' && m.field === 'when'));
-    await t.ask('u2', '@AI make a poll for where to eat'); await gap();
-    const poll = t.tools.find((x) => x.spec.blocks[0].field === 'where');
+    await t.ask('u1', '@AI show the rent'); await gap();
+    check(`round ${n} (when asked): "@AI show the rent" brings up the rent part`, side(t).some((m) => m.kind === 'part' && m.field === 'rent'));
+    await t.ask('u2', '@AI make a poll for the area'); await gap();
+    const poll = t.tools.find((x) => x.spec.blocks[0].field === 'area');
     check(`round ${n} (when asked): a poll about a part of the plan is tied to it`, !!poll && poll.spec.blocks[0].options.length === where.length);
     t.toolAnswer('u2', poll.id, 0, [where[1].id]);
-    check(`round ${n} (when asked): a vote in it is a pick`, t.prefs[t.player('u2').pcode]?.where === where[1].id);
-    await t.ask('u3', '@AI make a poll: frisbee, bowling or arcade after'); await gap();
+    check(`round ${n} (when asked): a vote in it is a pick`, t.prefs[t.player('u2').pcode]?.area === where[1].id);
+    await t.ask('u3', '@AI make a poll: pizza night, game night or movie night for the housewarming'); await gap();
     check(`round ${n} (when asked): anything else is made on the spot`, t.tools.some((x) => !x.spec.blocks[0].field && x.spec.blocks[0].options?.length === 3));
   }
   if (ui === 'auto') {
-    t.say('u1', `where should we eat? I want ${where[0].kw[0]}`); await gap();
-    check(`round ${n} (as you talk): talking about where brings up the place part`, side(t).some((m) => m.kind === 'part' && m.field === 'where'), JSON.stringify(side(t)));
+    t.say('u1', `which area should we live in? I want ${where[0].kw[0]}`); await gap();
+    check(`round ${n} (as you talk): talking about the area brings up the map part`, side(t).some((m) => m.kind === 'part' && m.field === 'area'), JSON.stringify(side(t)));
     t.say('u2', `nah ${where[1].kw[0]} is better`); await gap();
     t.say('u3', 'hmm not sure'); await gap();
-    const poll = t.tools.find((x) => x.spec.blocks[0].field === 'where');
+    const poll = t.tools.find((x) => x.spec.blocks[0].field === 'area');
     check(`round ${n} (as you talk): when people are split, a poll of just those options`, !!poll && poll.spec.blocks[0].options.length === 2, JSON.stringify(t.tools.map((x) => x.spec)));
-    t.pick('u3', 'where', where[0].id);
+    t.pick('u3', 'area', where[0].id);
     check(`round ${n} (as you talk): the poll shows each person's pick, however they made it`, (t.viewFor('u1').tools.find((x) => x.id === poll?.id)?.blocks[0].options.find((o) => o.id === where[0].id)?.count || 0) >= 2);
-    t.say('u1', 'what time works for everyone?'); t.say('u2', 'how far is it from campus?');
-    await until(() => (t.onTick(), side(t).some((m) => m.kind === 'part' && m.field === 'when')), 3000);
-    check(`round ${n} (as you talk): something said while the AI was pausing still comes up a moment later`, side(t).some((m) => m.kind === 'part' && m.field === 'when'));
-    await t.ask('u1', '@AI show the budget'); await gap();
-    check(`round ${n} (as you talk): asking still works`, side(t).some((m) => m.kind === 'part' && m.field === 'budget'));
+    t.say('u1', 'when should the lease start?'); t.say('u2', 'singles or shared rooms?');
+    await until(() => (t.onTick(), side(t).some((m) => m.kind === 'part' && m.field === 'lease') && side(t).some((m) => m.kind === 'part' && m.field === 'rooms')), 3000);
+    check(`round ${n} (as you talk): things said while the AI was pausing still come up a moment later`, side(t).some((m) => m.kind === 'part' && m.field === 'lease') && side(t).some((m) => m.kind === 'part' && m.field === 'rooms'));
+    await t.ask('u1', '@AI show the rent'); await gap();
+    check(`round ${n} (as you talk): asking still works`, side(t).some((m) => m.kind === 'part' && m.field === 'rent'));
   }
   t.uiEvent('u1', 'open', 'where');
   // time runs out
@@ -117,7 +117,7 @@ for (let n = 2; n <= 3; n++) {
   check(`after round ${n - 1}: everyone surveyed`, prev.surveyedAll());
   t = await lobby.nextRound(prev);
   check(`round ${n} starts with the next version in the order`, t && t.study.round === n && t.study.structure === prev.study.order[n - 1]);
-  check(`round ${n}: the same meal with new details`, t.task.id === 'dinner' && t.task.variant === S.ROUNDS[n - 1].variant);
+  check(`round ${n}: the same lease decision in a new situation`, t.task.id === 'housing' && t.task.variant === S.ROUNDS[n - 1].variant);
   check(`round ${n}: everyone is told where to go`, ids.every((h) => emitted.some((e) => e.room === `k:${h.key}` && e.ev === 'game:start' && e.data.sessionId === t.id)));
   check(`round ${n}: the same people, codes, names, homes and facts`, t.humans().every((h) => persona[h.key].pcode === h.pcode && persona[h.key].name === h.name && persona[h.key].home === t.homeOf(h).name && persona[h.key].facts === JSON.stringify(h.factPicks)));
   check(`round ${n}: each person's limit is the same kind as before, worded for this round`, t.humans().every((h) => t.limitOf(h).kind === persona[h.key].kind && t.task.limits.includes(t.limitOf(h))), JSON.stringify(t.humans().map((h) => [persona[h.key].kind, t.limitOf(h).kind])));

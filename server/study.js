@@ -1,16 +1,16 @@
 // The three-round study session. Each person gets one persona (name, home, the facts about them) and plays three
-// rounds with the same group on the same scenario: getting a meal together. The details change each round (Friday
-// dinner, Sunday brunch, lunch after midterms: new places, new times), and each person gets a matched private limit
-// each round: the same kind of limit (a vegetarian stays vegetarian), worded for the new round, so every round is
-// equally hard for every person.
+// rounds with the same group on the same scenario: agreeing on an apartment and signing a 12-month lease together. The
+// situation changes each round (next year's lease, a landlord selling, the last year before graduating), and each
+// person gets a matched private limit each round: the same kind of limit (money, sleep, timing, commute, something
+// they checked), worded for the new round, so every round is equally hard for every person.
 //
 // What changes between rounds is how the interface beside the chat comes into being. The AI in the chat behaves the
 // same in all three: it reads the chat, keeps track of the plan, answers when someone writes @AI, and posts nothing
 // else on its own.
 //   Full board         Everything is there from the start: one folded section per part of the plan (the map of
-//                      places, the time grid, the ways there, the budget) and what it costs you.
-//   Made when asked    The side starts empty. When someone asks ("@AI show the map", "@AI make a poll: pizza or
-//                      tacos", or the + button), the AI builds it on the spot.
+//                      areas, the rooms, the rent, when the lease starts) and what it costs you.
+//   Made when asked    The side starts empty. When someone asks ("@AI show the map", "@AI make a poll for the
+//                      rent", or the + button), the AI builds it on the spot.
 //   Made as you talk   The side starts empty. The AI reads the chat and builds what fits as the talk moves: a part of
 //                      the plan when people bring it up, a poll of the options people are split on, a tool when someone
 //                      says "let's vote". Asking still works.
@@ -18,81 +18,63 @@
 // is paired with each round's details equally often.
 // Questions this answers: is it better to see everything at once, or to have the interface appear when needed? When it
 // appears, should people ask for it or should the AI bring it on its own?
-import { SCENARIOS, TRAVEL } from './scenarios.js';
+import { SCENARIOS } from './scenarios.js';
 
 export const STRUCTURES = {
   board: { id: 'board', name: 'Full board', short: 'Full board', ui: 'board', mode: 'listen', style: 'quiet',
-    blurb: 'This round everything is on the board from the start: every part of the plan, the map, the ways there and what it costs you. Open any section to pick. The AI answers in the chat when you write @AI.' },
+    blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Open any part to pick. The AI answers in the chat when you write @AI.' },
   ask: { id: 'ask', name: 'Made when you ask', short: 'When you ask', ui: 'ask', mode: 'listen', style: 'quiet',
-    blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll: pizza or tacos", or tap + and describe it.' },
+    blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.' },
   auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'quiet',
-    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about places, a time grid when you talk about when, a poll when you disagree. You can still ask it for anything.' }
+    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about areas, the rent when you talk about money, a poll when you disagree. You can still ask it for anything.' }
 };
 export const ORDERS = [['board', 'ask', 'auto'], ['ask', 'auto', 'board'], ['auto', 'board', 'ask']];
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
 export const BRIEF_SECONDS = { first: 180, later: 90 };
 
 // ---------- the scenario, three ways ----------
-const o = (id, name, kw, meta) => ({ id, name, kw, ...(meta || {}) });
+// A lease: the group must agree on one apartment and sign a 12-month lease together, with real money on the line. Each
+// round is a new situation with the same four decisions (area, rooms, rent, when the lease starts), and each person's
+// private limit is the same kind every round (money, sleep, timing, commute, something they checked), worded for that
+// round. The areas stay the same, so the map and the sample listings work in every round.
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const L = (kind, id, text, words, violates, aiPrefs, say, extra) => ({ kind, id, text, re: new RegExp(words.map(esc).join('|'), 'i'), violates, aiPrefs, say, ...(extra || {}) });
-const NO_CAR = (meal) => L('travel', 'no_car', 'You get carsick, so you can only take the bus or trolley.', ['carsick', 'car sick', 'motion sick', 'only the bus', 'only take the bus', 'trolley only'], (p) => p.travel !== 'transit', { travel: 'transit' }, `I get carsick, so the bus or trolley works best for me${meal ? ` for ${meal}` : ''}.`);
-const BUDGET15 = (meal) => L('money', 'budget15', `You can spend at most $15 on ${meal}.`, ['$15', '15 dollars', 'budget', 'afford', 'broke', 'expensive', 'money'], (p) => p.budget !== 'low', { budget: 'low' }, 'Money is tight this week. I can do about 15 dollars.', { maxPerPerson: 15 });
-const dinner = SCENARIOS.dinner;
-const budget = dinner.fields.find((f) => f.id === 'budget');
-const KIND = { veg: 'diet', shift_fri: 'timeA', away_sat: 'timeB', budget15: 'money', no_car: 'travel' };
+const L = (kind, id, text, words, violates, aiPrefs, say) => ({ kind, id, text, re: new RegExp(words.map(esc).join('|'), 'i'), violates, aiPrefs, say });
+const housing = SCENARIOS.housing;
+const field = (id) => housing.fields.find((f) => f.id === id);
+const rename = (id, names) => ({ ...field(id), options: field(id).options.map((o) => ({ ...o, name: names[o.id] || o.name })) });
+const KIND = { rent_cap: 'money', light_sleeper: 'sleep', summer_home: 'timing', no_car: 'commute', utc_prices: 'checked' };
 
 export const ROUNDS = [
-  { variant: 'friday_dinner', title: dinner.title, short: dinner.short, prompt: dinner.prompt, fields: dinner.fields,
-    limits: dinner.limits.map((l) => ({ ...l, kind: KIND[l.id] })), info: dinner.info },
-  { variant: 'sunday_brunch', title: 'Pick a place for Sunday brunch', short: 'Sunday brunch',
-    prompt: 'Your friends want to get brunch together before one of you leaves town. Agree on where, when, and how you get there.',
-    fields: [
-      { id: 'where', name: 'Where', options: [
-        o('bbqbrunch', 'Barbecue brunch in North Park', ['barbecue', 'bbq', 'north park', 'brisket'], { fare: 22, place: 'a barbecue brunch spot in North Park' }),
-        o('lajolla', 'Cafe brunch in La Jolla', ['la jolla', 'pancakes', 'cafe brunch'], { fare: 25, place: 'a brunch cafe in La Jolla' }),
-        o('mercato', 'Farmers market in Little Italy', ['farmers market', 'market', 'mercato', 'little italy'], { fare: 26, place: 'the Little Italy farmers market' }),
-        o('campuscafe', 'Cafe on campus', ['on campus', 'campus cafe', 'cafe on campus'], { fare: 8, place: 'a cafe on campus' })] },
-      { id: 'when', name: 'When', options: [
-        o('sun10', 'Sunday at 10 am', ['10 am', '10am', 'sunday at 10', 'sunday morning']),
-        o('sun12', 'Sunday at noon', ['noon', 'sunday at noon', 'sunday at 12', '12 pm']),
-        o('sat11', 'Saturday at 11 am', ['saturday', 'sat', '11 am', '11am'])] },
-      TRAVEL, budget],
+  { variant: 'next_year', title: 'Sign a lease for next year', short: 'Next year\'s lease',
+    prompt: 'You and your friends will live together next year. The best places go fast: you have to agree on one and sign a 12-month lease together this week. Each person pays a $500 deposit, and nobody can back out once you sign.',
+    fields: [field('area'), field('rooms'), field('rent'), rename('lease', { june: 'June 1', sept: 'September 1' })],
+    limits: housing.limits.map((l) => ({ ...l, kind: KIND[l.id] })), info: housing.info },
+  { variant: 'landlord_selling', title: 'Find a new place in 30 days', short: 'New place in 30 days',
+    prompt: 'Your landlord is selling the house you all rent, and you have 30 days to move out. Agree on one new place and sign a 12-month lease together. Each person pays a $600 deposit, and nobody can back out once you sign.',
+    fields: [field('area'), field('rooms'), field('rent'), rename('lease', { june: 'June 1', sept: 'September 1' })],
     limits: [
-      L('diet', 'veg', 'You are vegetarian, and the barbecue brunch place has almost nothing you can eat.', ['vegetarian', 'veggie', 'no meat', 'meat'], (p) => p.where === 'bbqbrunch', { where: 'mercato' }, 'I am vegetarian, so the barbecue place is hard for me. The market has lots I can eat.'),
-      L('timeA', 'shift_sun', 'You work a morning shift until 11 am on Sunday.', ['shift', 'work until 11', 'working sunday', 'until 11'], (p) => p.when === 'sun10', { when: 'sun12' }, 'I work until 11 on Sunday, so 10 am is too early for me.'),
-      L('timeB', 'grad_sat', 'You are at a friend\'s graduation all day Saturday.', ['graduation', 'saturday is out', 'busy saturday', 'busy on saturday'], (p) => p.when === 'sat11', { when: 'sun12' }, 'I am at a graduation all Saturday, so Sunday is better for me.'),
-      BUDGET15('brunch'), NO_CAR('brunch')],
-    info: [
-      { kw: ['cost', 'price', 'expensive', 'cheap', '$', 'budget'], text: 'For this game: the campus cafe is about $9, the farmers market about $12, the La Jolla cafe about $16, and the barbecue brunch about $28 per person.' },
-      { kw: ['trolley', 'bus', 'transit', 'far', 'get to'], text: 'For this game: the trolley reaches Little Italy and a bus reaches La Jolla; North Park is easiest by car.' }] },
-  { variant: 'midterm_lunch', title: 'Pick a place for lunch after midterms', short: 'Lunch after midterms',
-    prompt: 'Midterms are over, and your friends want to get lunch together this week. Agree on where, when, and how you get there.',
-    fields: [
-      { id: 'where', name: 'Where', options: [
-        o('wings', 'Wings and burgers in Pacific Beach', ['wings', 'burger', 'pacific beach', 'pb'], { fare: 18, place: 'a wings and burger place in Pacific Beach' }),
-        o('utc', 'Food hall at UTC', ['utc', 'food hall', 'mall'], { fare: 12, place: 'the food hall at UTC' }),
-        o('oldtown', 'Tacos in Old Town', ['old town', 'taco', 'tacos'], { fare: 20, place: 'a taco place in Old Town' }),
-        o('trucks', 'Food trucks on Library Walk', ['food truck', 'trucks', 'library walk'], { fare: 8, place: 'the food trucks on Library Walk' })] },
-      { id: 'when', name: 'When', options: [
-        o('wed12', 'Wednesday at noon', ['wednesday at noon', 'wednesday noon', 'wed at noon', 'wed noon', 'noon']),
-        o('wed1', 'Wednesday at 1 pm', ['1 pm', '1pm', 'wednesday at 1', 'one o\'clock']),
-        o('thu12', 'Thursday at noon', ['thursday', 'thu'])] },
-      TRAVEL, budget],
+      L('money', 'rent_cap', 'You can pay at most $950 a month, including utilities.', ['$950', '950', 'rent', 'afford', 'budget', 'money', 'utilities'], (p) => p.rent !== 'r900', { rent: 'r900' }, 'I can only do about 950 a month, with utilities.'),
+      L('sleep', 'light_sleeper', 'You work early shifts at the hospital and sleep by 9 pm, so you need your own room.', ['early shift', 'sleep', 'own room', 'single', '9 pm', 'hospital'], (p) => p.rooms === 'shared', { rooms: 'singles' }, 'I work early shifts and sleep by 9, so I really need my own room.'),
+      L('timing', 'june_out', 'Your current lease ends on June 1, and you have nowhere to stay over the summer.', ['june', 'summer', 'nowhere', 'lease ends'], (p) => p.lease === 'sept', { lease: 'june' }, 'My lease ends June 1, so a September start leaves me with nowhere to live all summer.'),
+      L('commute', 'no_car', 'You do not have a car, and you have a 7 am lab every day. The bus from Pacific Beach takes 45 minutes.', ['no car', 'bus', 'commute', '7 am', 'lab'], (p) => p.area === 'pb', { area: 'clairemont' }, 'I do not have a car and I have a 7 am lab, so Pacific Beach is too far for me.'),
+      L('checked', 'utc_prices', 'You checked: singles in UTC start at $1,200 a person.', ['utc', 'expensive', '$1,200', '1200'], (p) => p.area === 'utc' && p.rooms === 'singles' && p.rent === 'r900', { area: 'clairemont' }, 'Singles in UTC start at 1,200 a person.')],
+    info: housing.info },
+  { variant: 'grad_year', title: 'Sign a lease for your last year', short: 'Last-year lease',
+    prompt: 'It is your last year before graduating, and your group wants a place that makes it count. Agree on one apartment and sign a 12-month lease together. Each person pays a $500 deposit, and nobody can back out once you sign.',
+    fields: [field('area'), field('rooms'), field('rent'), rename('lease', { june: 'June 1', sept: 'September 1' })],
     limits: [
-      L('diet', 'veg', 'You are vegetarian, and the wings and burger place has almost nothing you can eat.', ['vegetarian', 'veggie', 'no meat', 'meat'], (p) => p.where === 'wings', { where: 'oldtown' }, 'I am vegetarian, so wings and burgers are hard for me. The tacos have veggie options.'),
-      L('timeA', 'lab_wed', 'You have a lab until 12:30 on Wednesday.', ['lab', 'until 12:30', '12:30'], (p) => p.when === 'wed12', { when: 'wed1' }, 'I have a lab until 12:30 on Wednesday, so noon is too early for me.'),
-      L('timeB', 'interview_thu', 'You have an interview all day Thursday.', ['interview', 'thursday is out', 'busy thursday', 'busy on thursday'], (p) => p.when === 'thu12', { when: 'wed1' }, 'I have an interview on Thursday, so Wednesday is better for me.'),
-      BUDGET15('lunch'), NO_CAR('lunch')],
-    info: [
-      { kw: ['cost', 'price', 'expensive', 'cheap', '$', 'budget'], text: 'For this game: the food trucks are about $11, the tacos about $13, the UTC food hall about $16, and wings and burgers about $22 per person.' },
-      { kw: ['trolley', 'bus', 'transit', 'far', 'get to'], text: 'For this game: the trolley reaches Old Town and UTC, the food trucks are a short walk, and Pacific Beach is easiest by car.' }] }
+      L('money', 'rent_cap', 'Your parents cover rent only up to $1,250 a month.', ['$1,250', '1250', 'parents', 'rent', 'afford', 'budget', 'money'], (p) => p.rent === 'r1600', { rent: 'r1300' }, 'My parents only cover up to 1,250 a month.'),
+      L('sleep', 'light_sleeper', 'You are studying for the MCAT and need a quiet room of your own.', ['mcat', 'quiet', 'own room', 'single', 'study'], (p) => p.rooms === 'shared', { rooms: 'singles' }, 'I am studying for the MCAT, so I need a quiet room of my own.'),
+      L('timing', 'summer_home', 'You are away on a co-op until the end of August and cannot pay summer rent.', ['co-op', 'coop', 'away', 'summer', 'august', 'june'], (p) => p.lease === 'june', { lease: 'sept' }, 'I am away on a co-op until the end of August, so I cannot pay rent over the summer.'),
+      L('commute', 'no_car', 'You do not have a car this year, and the bus from Pacific Beach needs two transfers.', ['no car', 'bus', 'commute', 'transfer'], (p) => p.area === 'pb', { area: 'utc' }, 'I do not have a car this year, and Pacific Beach is two transfers from campus.'),
+      L('checked', 'clairemont_gone', 'You checked: every single room under $900 in Clairemont is already taken.', ['clairemont', 'taken', 'gone', 'checked'], (p) => p.area === 'clairemont' && p.rooms === 'singles' && p.rent === 'r900', { area: 'utc' }, 'I checked, and the cheap singles in Clairemont are all taken.')],
+    info: housing.info }
 ];
-// The scenario for a round (1, 2 or 3). It keeps the id "dinner", so the facts, the map, the bill and the table
-// booking that go with a meal out all work; variant says which round's details it has.
+// The scenario for a round (1, 2 or 3). It keeps the id "housing", so the map, the sample listings and the monthly cost
+// work in every round; variant says which round's situation it is.
 export function studyTask(round) {
   const r = ROUNDS[(Math.max(1, round) - 1) % ROUNDS.length];
-  return { ...dinner, id: 'dinner', variant: r.variant, title: r.title, short: r.short, prompt: r.prompt, fields: r.fields, limits: r.limits, info: r.info };
+  return { ...housing, id: 'housing', variant: r.variant, title: r.title, short: r.short, prompt: r.prompt, fields: r.fields, limits: r.limits, info: r.info };
 }
 
 // ---------- the surveys ----------

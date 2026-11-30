@@ -148,8 +148,8 @@ const SIDE_LINE = {
 };
 const HOW_FIRST = {
   board: ['Talk it through, or tap.', 'Say what you want, or open a section of the board and tap your pick. Everything is already there.'],
-  ask: ['Talk it through, and ask for what you need.', 'When you want a map, a time grid or a poll, ask: write "@AI show the map", "@AI make a poll for when", or tap + and describe it.'],
-  auto: ['Talk it through.', 'As you talk, the AI brings up maps, time grids and polls beside the chat. Tap in them to pick. You can also ask it for anything.']
+  ask: ['Talk it through, and ask for what you need.', 'When you want the map, the rent or a poll, ask: write "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.'],
+  auto: ['Talk it through.', 'As you talk, the AI brings up the map, the rooms, the rent and polls beside the chat. Tap in them to pick. You can also ask it for anything.']
 };
 
 // ---------- step 1: briefing ----------
@@ -659,7 +659,7 @@ function Reacts({ m, send }) {
 // What the AI noted from a message, without the writer's own name: "Ramen in Hillcrest", "not Saturday", "Flexible on budget".
 const savedText = (x, who) => x.startsWith(`${who} → `) ? x.slice(who.length + 3) : x.startsWith(`${who}: `) ? x.slice(who.length + 2)
   : x.startsWith(`${who} can go either way on `) ? `Flexible on ${x.slice(who.length + 22)}` : x.startsWith(`${who} is firm on `) ? `Firm on ${x.slice(who.length + 12)}` : x;
-const CARD_LABEL = { part: 'Part of the plan', ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates', gen: 'Made for the group' };
+const CARD_LABEL = { part: 'Clause', ride: 'Ride', table: 'Table booking', bill: 'Who owes what', map: 'Map', route: 'Route', cinema: 'Seats and snacks', plates: 'Potluck plates', gen: 'Made for the group' };
 function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openField, openBoard, openLimit, wide, onFocus }) {
   const [picker, setPicker] = useState(null);
   const box = useRef(null);

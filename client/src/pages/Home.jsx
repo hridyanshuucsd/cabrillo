@@ -8,7 +8,7 @@ const MODES = [
   ['listen', 'Listening AI', 'Reads the chat, keeps the Plan so far, asks a few questions.'],
   ['ask', 'Answer-only AI', 'Speaks only when someone asks it, like ChatGPT group chats.'],
   ['compare', 'Compare both', 'Tables alternate between the two, for a class test.'],
-  ['study', 'Study: three rounds', 'Each table plans a meal out three times (Friday dinner, Sunday brunch, lunch after midterms), about 10 minutes each. The side of the screen works differently each round: a full board from the start, made when you ask, or made as you talk. A short survey after each round and a comparison at the end. About 45 minutes.']
+  ['study', 'Study: three rounds', 'Each table agrees on an apartment and signs a 12-month lease, three times in three situations, about 10 minutes each. The side of the screen works differently each round: a full board from the start, made when you ask, or made as you talk. A short survey after each round and a comparison at the end. About 45 minutes.']
 ];
 
 export default function Home() {
@@ -76,7 +76,7 @@ export default function Home() {
         <p className="small muted">Everyone opens one link or scans a QR code. Each person is seated at a table the moment they join, each table gets its own scenario, and a table starts when it is full. You can watch every table and speak for the AI.</p>
         {showHost ? (
           <div className="stack">
-            {mode === 'study' ? <div className="small muted">Scenario: a meal out with friends, with new details each round. Every table gets the same three rounds.</div> : <label className="field">Scenario
+            {mode === 'study' ? <div className="small muted">Scenario: signing a lease together, in a new situation each round. Every table gets the same three rounds.</div> : <label className="field">Scenario
               <select value={classTask} onChange={(e) => setClassTask(e.target.value)}>
                 <option value="mixed">A different one for each table</option>
                 {tasks.map((t) => <option key={t.id} value={t.id}>All tables: {t.short || t.title}</option>)}

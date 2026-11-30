@@ -1,6 +1,7 @@
 // A tool the group made on the spot (server/genui.js): polls, rankings, time grids, sliders, sign-ups, orders, idea
 // lists and cost splits, drawn from one spec. Anyone can answer, add an option, or switch a poll to another kind;
 // "@AI ..." changes it in words.
+import { PartPoll } from './StudyParts.jsx';
 import React, { useState } from 'react';
 
 const money = (n) => `$${(Math.round(n * 100) / 100).toFixed(n % 1 ? 2 : 0)}`;
@@ -9,6 +10,7 @@ const NEXT = { undefined: 'yes', yes: 'maybe', maybe: 'no', no: undefined };
 
 export function GenTool({ t, g, send, compact }) {
   const [menu, setMenu] = useState(false);
+  if (t.blocks[0]?.field && g.study) return <PartPoll g={g} send={send} t={t} />; // a poll tied to one part of the lease
   const locked = t.closed || !!g.deal;
   const answer = (block, value) => send('game:tool-answer', { tool: t.id, block, value });
   const edit = (op, arg) => send('game:tool-edit', { tool: t.id, op, arg });

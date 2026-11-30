@@ -111,9 +111,9 @@ export class Lobby {
     let study = null, task = taskId;
     if (room.aiMode === 'study') {
       const order = ORDERS[n % ORDERS.length];
-      // every round is the same meal with new details (study.js): Friday dinner, Sunday brunch, lunch after midterms
+      // every round is the same lease decision in a new situation (study.js)
       study = { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order, structure: order[0] };
-      task = 'dinner';
+      task = 'housing';
     }
     const table = new Table({ io: this.io, room, humans, mode, taskId: task, number: n + 1, forming, target: room.kind === 'class' ? room.groupSize : 5, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
@@ -308,7 +308,7 @@ export class Lobby {
   makeTableSync(room, humans) {
     const n = room.tablesMade; room.tablesMade++;
     const study = room.aiMode === 'study' ? { series: crypto.randomBytes(4).toString('hex'), round: 1, of: 3, order: ORDERS[n % ORDERS.length], structure: ORDERS[n % ORDERS.length][0] } : null;
-    const table = new Table({ io: this.io, room, humans, mode: room.aiMode === 'compare' ? (n % 2 === 0 ? 'listen' : 'ask') : room.aiMode, taskId: study ? 'dinner' : room.task === MIXED ? room.order[n % room.order.length] : room.task, number: n + 1, study, onDone: (t) => this.onDone(t) });
+    const table = new Table({ io: this.io, room, humans, mode: room.aiMode === 'compare' ? (n % 2 === 0 ? 'listen' : 'ask') : room.aiMode, taskId: study ? 'housing' : room.task === MIXED ? room.order[n % room.order.length] : room.task, number: n + 1, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
     room.tableIds.push(table.id);
     return table;
@@ -339,7 +339,7 @@ export class Lobby {
     const humans = table.humans().map((h) => ({ key: h.key, name: h.name, userId: h.userId, isGuest: h.isGuest, carry: table.carryOf(h) }));
     const study = { ...s, round: s.round + 1, structure: s.order[s.round] };
     delete study.structureDef;
-    const t = new Table({ io: this.io, room, humans, mode: 'listen', taskId: 'dinner', number: table.number, study, onDone: (x) => this.onDone(x) });
+    const t = new Table({ io: this.io, room, humans, mode: 'listen', taskId: 'housing', number: table.number, study, onDone: (x) => this.onDone(x) });
     t.fillWithAI(table.players.length);
     this.tables.set(t.id, t);
     room.tableIds.push(t.id);
