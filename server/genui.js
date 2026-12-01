@@ -108,7 +108,7 @@ export function quickSpec(prompt, task) {
   else if (type === 'text') block = { type, label: title, placeholder: 'Add an idea' };
   else if (type === 'split') block = { type, label: title, total: +(ask.match(/\$\s?(\d+(?:\.\d+)?)/)?.[1] || 0), item: subject ? `the ${subject.replace(/^the\s+/i, '')}` : 'the cost' };
   else if (type === 'rank' && options.length < 2) block = { type: 'choice', label: title, options };
-  else block = { type, label: title, options, ...(type === 'choice' ? { multi: /\b(all that|any that|multiple|several|everything)\b/i.test(ask) } : {}) };
+  else block = { type, label: title, options, ...(type === 'choice' ? { multi: !/\b(pick one|just one|only one|one each|one option|single)\b/i.test(ask) } : {}) };
   return checkSpec({ title, blocks: [block] });
 }
 

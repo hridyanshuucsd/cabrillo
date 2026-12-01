@@ -1290,3 +1290,30 @@ table.tables tbody th .muted { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .sign-ink.on { animation: none; } .ppoll-bar { transition: none; } }
 .rt-plan { display: flex; justify-content: center; }
 .rt-plan svg { max-width: 150px; max-height: 92px; }
+/* several options can work for you (StudyParts.jsx) */
+.multi-hint { font-size: 12.5px; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
+.multi-hint::before { content: ''; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--primary); background: var(--primary-tint); flex: none; }
+.tick { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line2); display: grid; place-items: center; font-size: 12px; font-weight: 900; color: #fff; background: var(--surface); }
+.tick.on { background: var(--primary); border-color: var(--primary); }
+.tick.corner { position: absolute; top: 10px; right: 10px; }
+.room-tile { position: relative; }
+.works-n { font-size: 11.5px; font-weight: 700; color: var(--primary-dark); }
+.gen-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.gen-tile { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; }
+.gen-tile.on { border-color: var(--primary); background: var(--primary-tint); }
+.practice { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--ink); color: #fff; }
+.practice .tiny { color: #b9c6ce; }
+.pstep { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #dfe6ea; }
+.pstep .tick { border-color: #6f8290; background: transparent; }
+.pstep.done { color: #fff; }
+.pstep.done .tick { background: var(--primary); border-color: var(--primary); }
+.pstep.done span:last-child { text-decoration: line-through; text-decoration-color: rgba(255,255,255,.45); }
+.practice-wrap { padding: 8px 12px 0; } .practice-wrap .practice { padding: 10px 12px; gap: 4px; } .practice-wrap .pstep { font-size: 12.5px; }
+.ai-check.ok { border-color: var(--primary); } .ai-check.bad { border-color: var(--warn); }
+.chip-part { display: flex; flex-wrap: wrap; gap: 6px; }
+.cpick { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 10px 6px 7px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.cpick.on { border-color: var(--primary); background: var(--primary-tint); }
+.cpick .tick { width: 18px; height: 18px; font-size: 11px; }
+.cpick-n { font-size: 11.5px; font-weight: 800; color: var(--primary-dark); background: #fff; border-radius: 99px; padding: 1px 6px; border: 1px solid var(--line); }
+.part-inline .part-card { padding: 12px; gap: 10px; }
+.shared-say { display: block; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

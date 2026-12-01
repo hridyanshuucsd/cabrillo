@@ -50,6 +50,29 @@ const ids = [{ key: 'u1', name: 'Maya' }, { key: 'u2', name: 'Dev' }, { key: 'u3
 for (const ident of ids) await lobby.seatInClass(room, ident, sock());
 let t = lobby.tables.get(lobby.playerTable.get('u1'));
 await until(() => t.stage === 'setup');
+// ---------- the practice round ----------
+check('a study table starts with a short practice round on an easy task', t.study.round === 0 && t.study.structure === 'practice' && t.task.id === 'practice' && t.task.limits.length === 5);
+{
+  const combos = []; const T = t.task;
+  const walk = (i, p) => { if (i === T.fields.length) return combos.push(p); for (const o of T.fields[i].options) walk(i + 1, { ...p, [T.fields[i].id]: o.id }); };
+  walk(0, {});
+  check('practice: some plan keeps every limit', combos.some((p) => T.limits.every((l) => !l.violates(p))));
+  for (const h of ids) t.ready(h.key);
+  await until(() => t.stage === 'chat');
+  check('practice: two minutes of chat', Math.abs((t.stageEndsAt - Date.now()) - 120 * 10) < 400, String(t.stageEndsAt - Date.now()));
+  check('practice: each person sees their steps, none done yet', JSON.stringify(t.viewFor('u1').study.practice) === JSON.stringify({ said: false, asked: false, ticked: false, made: false, signed: false }));
+  t.say('u1', 'hi all'); await t.ask('u1', '@AI what is boba?'); t.setAvail('u1', 'snack', 'pizza', 'yes'); t.setAvail('u1', 'snack', 'tacos', 'yes');
+  await t.ask('u1', '@AI make a poll: chips or cookies');
+  const pr = t.viewFor('u1').study.practice;
+  check('practice: saying hi, asking, ticking and making are ticked off', pr.said && pr.asked && pr.ticked && pr.made && !pr.signed, JSON.stringify(pr));
+  check('practice: no survey, and the round moves on by itself', t.viewFor('u1').study.items.length > 0 && t.study.round < t.study.of);
+  t.stageEndsAt = Date.now() - 1; t.onTick();
+  await until(() => t.stage === 'done');
+  const prev = t;
+  t = await lobby.nextRound(prev);
+  check('after practice: round 1 with the first version of the order', t && t.study.round === 1 && t.study.structure === prev.study.order[0]);
+  await until(() => t.stage === 'setup');
+}
 check('a study table starts round 1 of 2 with the first version of its order', t.study.round === 1 && t.study.structure === t.study.order[0] && t.task.variant === 'next_year');
 const v1 = t.viewFor('u1');
 check('players see the round, the version and how it works', v1.study.round === 1 && v1.study.of === 2 && !!v1.study.structure.blurb && v1.study.ui === t.study.order[0]);
@@ -67,10 +90,19 @@ async function playRound(t, n) {
   const gap = () => sleep(120); // more than the scaled pause between two things the AI brings up
   if (ui === 'board') {
     await t.ask('u1', '@AI show the map');
-    await t.ask('u2', '@AI make a poll for the area');
     t.say('u3', `when should the lease start? I like ${where[0].kw[0]}`);
-    check(`round ${n} (full board): nothing is made in the chat, because it is all on the board`, side(t).length === 0 && t.tools.length === 0, JSON.stringify(side(t)));
-    check(`round ${n} (full board): a request gets a pointer to the board`, t.chat.some((m) => m.from === 'AI' && /board on the right/.test(m.text || '')));
+    check(`round ${n} (full board): talking brings up nothing, because it is all on the board`, side(t).length === 0 && t.tools.length === 0, JSON.stringify(side(t)));
+    check(`round ${n} (full board): asking for a part points to it and opens it for the asker`, t.chat.some((m) => m.from === 'AI' && /board on the right/.test(m.text || '') && m.open === 'area' && m.openFor === 'P01'));
+    await t.ask('u2', '@AI make a poll: pizza night or game night for the housewarming');
+    check(`round ${n} (full board): anything else can still be made on request`, t.tools.length === 1 && side(t).length === 1);
+    // several options can work for one person: tap each; the pick becomes the one that works for the most people
+    t.setAvail('u1', 'area', where[0].id, 'yes'); t.setAvail('u1', 'area', where[2].id, 'yes');
+    check(`round ${n}: a person can mark several options that work for them`, t.worksFor('P01', 'area').length === 2, JSON.stringify(t.worksFor('P01', 'area')));
+    check(`round ${n}: the chat shows it as one line`, t.chat.filter((m) => m.works === 'area' && m.from === 'P01').length === 1 && /ticked .+ and .+ for area/.test(t.chat.at(-1).text), t.chat.at(-1).text);
+    t.setAvail('u2', 'area', where[2].id, 'yes'); t.setAvail('u3', 'area', where[2].id, 'yes');
+    check(`round ${n}: their pick moves to the option that works for more people`, t.prefs.P01.area === where[2].id && t.panel().find((f) => f.id === 'area').leader === where[2].id, JSON.stringify(t.prefs.P01));
+    t.setAvail('u1', 'area', where[0].id, ''); t.setAvail('u1', 'area', where[2].id, '');
+    check(`round ${n}: taking every mark back clears the pick`, !t.prefs.P01.area && t.worksFor('P01', 'area').length === 0, JSON.stringify(t.prefs.P01));
   }
   if (ui === 'ask') {
     t.say('u1', `which area should we live in? maybe ${where[0].kw[0]}`); await gap();
@@ -119,6 +151,7 @@ for (let n = 2; n <= 2; n++) {
   t = await lobby.nextRound(prev);
   check(`round ${n} starts with the next version in the order`, t && t.study.round === n && t.study.structure === prev.study.order[n - 1]);
   check(`round ${n}: the same lease decision in a new situation`, t.task.id === 'housing' && t.task.variant === S.ROUNDS[n - 1].variant);
+  check(`round ${n}: as hard as round 1 (the same number of plans work for everyone)`, (() => { const fit = (T) => { const c = []; const w = (i, p) => { if (i === T.fields.length) return c.push(p); for (const o of T.fields[i].options) w(i + 1, { ...p, [T.fields[i].id]: o.id }); }; w(0, {}); return c.filter((p) => T.limits.every((l) => !l.violates(p))).length; }; return fit(t.task) === fit(prev.task); })());
   check(`round ${n}: everyone is told where to go`, ids.every((h) => emitted.some((e) => e.room === `k:${h.key}` && e.ev === 'game:start' && e.data.sessionId === t.id)));
   check(`round ${n}: the same people, codes, names, homes and facts`, t.humans().every((h) => persona[h.key].pcode === h.pcode && persona[h.key].name === h.name && persona[h.key].home === t.homeOf(h).name && persona[h.key].facts === JSON.stringify(h.factPicks)));
   check(`round ${n}: each person's limit is the same kind as before, worded for this round`, t.humans().every((h) => t.limitOf(h).kind === persona[h.key].kind && t.task.limits.includes(t.limitOf(h))), JSON.stringify(t.humans().map((h) => [persona[h.key].kind, t.limitOf(h).kind])));
@@ -130,10 +163,20 @@ for (let n = 2; n <= 2; n++) {
 }
 check('both versions were used once', Object.keys(seen).length === 2);
 check('there is no round 3', (await lobby.nextRound(t)) === null);
-t.surveyIn(t.player('u1'), 0, S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto']))));
+{ const fin = S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto'])));
+  t.surveyIn(t.player('u1'), 0, fin);
+  await q('insert into study_surveys (room_code, series, session_id, pcode, round, structure, answers) values ($1,$2,$3,$4,$5,$6,$7)', [room.code, series, t.id, 'P01', 0, null, JSON.stringify(fin)]); }
 check('the final comparison is recorded', t.viewFor('u1').study.finalDone);
 const rows = await q('select count(*)::int n from study_surveys where series=$1', [series]);
-check('survey rows are stored per person and round', rows.rows[0].n === 3, String(rows.rows[0].n));
+{
+  await sleep(300);
+  const { studyExport } = await import('../server/studyExport.js');
+  const x = await studyExport(room.code);
+  check('the export has one row per person per round, practice left out', x.rounds.length === 6 && x.rounds.every((r) => r.round >= 1 && r.pcode && r.structure && r.limit_kind), JSON.stringify(x.rounds.map((r) => [r.round, r.pcode, r.structure])));
+  check('...with the survey answers, the order, and what each person did', x.rounds.filter((r) => r.round === 1).every((r) => r.overwhelm === 4 && r.order && typeof r.ticks === 'number') && x.rounds.some((r) => r.ticks > 0), JSON.stringify(x.rounds[0]));
+  check('...and the final comparison', x.finals.length === 1 && x.finals[0].prefer === 'auto', JSON.stringify(x.finals));
+}
+check('survey rows are stored per person and round', rows.rows[0].n === 4, String(rows.rows[0].n));
 await sleep(300);
 const ev = await q("select type, count(*)::int n from logs where type in ('ui_item','ui_event','ui_request') group by 1");
 const counts = Object.fromEntries(ev.rows.map((r) => [r.type, r.n]));
@@ -146,6 +189,35 @@ check('what appeared beside the chat, what was asked for, and what people opened
   tx.connected = () => true; await tx.start();
   await playRound(tx, 'ask');
   check('made when you ask works on its own table too', seen.ask === 'ask');
+}
+// With a model, "made as you talk" also asks the model what to build when the rules see nothing; and signing gets a warm word.
+{
+  const { Table } = await import('../server/game.js');
+  const realFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = 'test'; process.env.AI_PLAYERS = 'scripted';
+  globalThis.fetch = async (u, o) => {
+    if (!String(u).includes('openai')) return realFetch(u, o);
+    const body = JSON.parse(o.body); const sys = body.messages[0].content;
+    const out = /beside a group chat/.test(sys) ? { kind: 'tool', request: 'poll: pizza night or game night' } : { text: 'ok' };
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }] }), { status: 200 });
+  };
+  const tm = new Table({ io, room: { code: 'MOD1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 8, study: { series: 'm', round: 1, of: 2, order: ['auto', 'board'], structure: 'auto' } });
+  tm.connected = () => true; await tm.start();
+  for (const h of ids) tm.ready(h.key);
+  await until(() => tm.stage === 'chat');
+  tm.say('u1', 'we should celebrate after we move in');
+  await until(() => tm.tools.length > 0, 3000);
+  check('with a model, "made as you talk" builds what the rules miss', tm.tools.length === 1 && tm.tools[0].by === 'AI' && tm.tools[0].spec.blocks[0].options.length === 2, JSON.stringify(tm.tools.map((x) => x.spec)));
+  const ping = await (await import('../server/ai.js')).aiPing();
+  check('the AI check reports the model answering', ping.ok && ping.ai === 'openai', JSON.stringify(ping));
+  // everyone agrees on everything and signs
+  for (const h of tm.humans()) for (const f of tm.task.fields) tm.prefs[h.pcode] = { ...(tm.prefs[h.pcode] || {}), [f.id]: f.options[0].id };
+  for (const x of tm.ais()) tm.prefs[x.pcode] = Object.fromEntries(tm.task.fields.map((f) => [f.id, f.options[0].id]));
+  tm.afterChange();
+  for (const h of ids) tm.accept(h.key, true);
+  check('signing gets a warm word from the AI', tm.chat.some((m) => m.from === 'AI' && /^Signed! Nice work, everyone/.test(m.text || '')), JSON.stringify(tm.chat.slice(-3).map((m) => m.text)));
+  globalThis.fetch = realFetch; process.env.OPENAI_API_KEY = ''; delete process.env.AI_PLAYERS;
+  tm.endReason = 'host'; tm.enter('done');
 }
 for (const x of lobby.tables.values()) { clearInterval(x.tick); x.clearStageTimers?.(); }
 await sleep(100);

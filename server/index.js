@@ -9,9 +9,10 @@ import { Server } from 'socket.io';
 import { q, migrate } from './db.js';
 import { authRoutes, identityFromReq, identityFromSocket } from './auth.js';
 import { Lobby } from './lobby.js';
-import { aiMode, aiInfo, warmUp } from './ai.js';
+import { aiMode, aiInfo, warmUp, aiPing } from './ai.js';
 import { TASKS, DEFAULT_TASK, MIXED } from './tasks.js';
 import { checkRoundSurvey, checkFinalSurvey } from './study.js';
+import { studyExport, STUDY_COLS, FINAL_COLS } from './studyExport.js';
 import { computeAnalytics, transcript, TABLE_COLS, PARTICIPANT_COLS } from './analytics.js';
 
 // A crash would end every table at once, so log unexpected errors instead of exiting.
@@ -127,7 +128,9 @@ const EXPORTS = {
   'feedback.csv': ["select f.session_id, split_part(s.scenario, ':', 2) as ai_mode, f.pcode, f.ai_helpful, f.ai_amount, f.plan_ok, f.comfort, f.in_charge, f.play_again, f.comment, f.created_at from feedback f join sessions s on s.id=f.session_id where ($1::text is null or s.room_code=$1) order by f.created_at", ['session_id', 'ai_mode', 'pcode', 'ai_helpful', 'ai_amount', 'plan_ok', 'comfort', 'in_charge', 'play_again', 'comment', 'created_at']]
 };
 // tables.csv and participants.csv are computed (one row per table, one row per person), ready for a stats tool.
-const COMPUTED = { 'tables.csv': ['tables', TABLE_COLS], 'participants.csv': ['participants', PARTICIPANT_COLS] };
+const COMPUTED = { 'tables.csv': ['tables', TABLE_COLS], 'participants.csv': ['participants', PARTICIPANT_COLS],
+  // the study: one row per person per round, and the final comparison (studyExport.js)
+  'study-rounds.csv': ['study', 'rounds', STUDY_COLS], 'study-final.csv': ['study', 'finals', FINAL_COLS] };
 const route = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { console.error('request failed', req.path, e); if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Please try again.' }); } };
 app.get('/api/export/:scope/:file', route(async (req, res) => {
   const spec = EXPORTS[req.params.file], computed = COMPUTED[req.params.file];
@@ -137,6 +140,7 @@ app.get('/api/export/:scope/:file', route(async (req, res) => {
   const room = all ? null : await lobby.getRoom(req.params.scope);
   if (!all && !room) return res.status(404).json({ error: 'No room with that code.' });
   if (!(await canExport(req, all ? null : room))) return res.status(403).json({ error: 'Only the room host or a research admin can export data.' });
+  if (computed?.[0] === 'study') { const x = await studyExport(room.code); return sendCsv(res, `${room.code}-${req.params.file}`, x[computed[1]], computed[2]); }
   if (computed) { const a = await computeAnalytics(room); return sendCsv(res, `${room.code}-${req.params.file}`, a[computed[0]], computed[1]); }
   const r = await q(spec[0], [all ? null : room.code]);
   sendCsv(res, `${all ? 'all' : room.code}-${req.params.file}`, r.rows, spec[1]);
@@ -149,6 +153,8 @@ const analyticsRoom = async (req, res) => {
   if (!(await canExport(req, room))) { res.status(403).json({ error: 'Only the host of this session or a research admin can see its analytics.' }); return null; }
   return room;
 };
+// Before class: a live check that the AI answers (host only). One tiny call; never shows a key.
+app.get('/api/preflight/:code', route(async (req, res) => { const room = await analyticsRoom(req, res); if (room) res.json(await aiPing()); }));
 app.get('/api/analytics/:code', route(async (req, res) => { const room = await analyticsRoom(req, res); if (room) res.json(await computeAnalytics(room)); }));
 app.get('/api/analytics/:code/transcript/:sid', route(async (req, res) => {
   const room = await analyticsRoom(req, res); if (!room) return;

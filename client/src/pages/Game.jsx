@@ -4,7 +4,7 @@ import { api, emit, getSocket, msToClock, mmss, useCountdown, useSocketEvent } f
 import TopBar from '../components/Brand.jsx';
 import { PlanCard, InlineCard, IdeaCard } from '../components/Cards.jsx';
 import { MakeSheet } from '../components/GenTool.jsx';
-import { FullBoard, MadePanel, PartCard, madeItems } from '../components/StudyBoard.jsx';
+import { FullBoard, MadePanel, PartCard, PracticeSteps, madeItems } from '../components/StudyBoard.jsx';
 import PlanBoard, { Options, PartWidget, CalendarLinks, FlexToggle } from '../components/Board.jsx';
 import { emit as emitAck } from '../lib.js';
 
@@ -170,7 +170,7 @@ function Briefing({ g, send, left }) {
   const head = (title, n) => (
     <header className="lobby-head">
       <div>
-        <div className="label">{g.study ? `Round ${g.study.round} of ${g.study.of}` : g.kind === 'class' ? `Table ${g.number}` : 'Your table'}{n ? ` · Step ${n} of ${steps}` : ''}</div>
+        <div className="label">{g.study ? roundLabel(g.study) : g.kind === 'class' ? `Table ${g.number}` : 'Your table'}{n ? ` · Step ${n} of ${steps}` : ''}</div>
         <h1 style={{ margin: '2px 0 0' }}>{title}</h1>
       </div>
       <div className={`status-pill ${forming ? '' : 'go'}`} role="status">{status}</div>
@@ -327,7 +327,7 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           <div className="appbar-main">
             <div className="appbar-text">
               <div className="appbar-title">{g.task.short}</div>
-              <div className="appbar-sub">{g.study ? `Round ${g.study.round} of ${g.study.of} · ${g.study.structure.name}` : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
+              <div className="appbar-sub">{g.study ? (g.study.round === 0 ? 'Practice round' : `${roundLabel(g.study)} · ${g.study.structure.name}`) : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
             </div>
             {g.study?.endsAt && <RoundClock endsAt={g.study.endsAt} serverNow={g.serverNow} />}
             {!wide && <button className="btn small" onClick={() => openBoard()}>{ui && ui !== 'board' ? `Cards${made ? ` (${made})` : ''}` : 'Plan board'}</button>}
@@ -337,13 +337,14 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
         </header>
         {!online && <Offline />}
         {!keyboard && !wide && (!ui || ui === 'board') && <Board g={g} open={setSheet} openBoard={openBoard} wide={wide} showAll={ui === 'board'} />}
+        {!keyboard && !wide && g.study?.practice && <div className="practice-wrap"><PracticeSteps g={g} /></div>}
         <Messages wide={wide} onFocus={setFocusId} g={g} send={send} typers={typers} sayMyself={sayMyself} share={share} followUp={() => setAsk('private')} openLimit={() => setSheet({ type: 'limit' })} openField={(id) => setSheet({ type: 'field', id })} openBoard={openBoard} onAccept={onAccept} />
         {!keyboard && <Waiting g={g} openBoard={openBoard} />}
         <div className="dock">
           {toast && !wide && !sheet && <button className="board-toast" onClick={() => { setToast(null); openBoard(); }}><span className="grow">{toast}</span><span className="bt-open">Board</span></button>}
           {!keyboard && ui !== 'board' && <IdeaChip g={g} send={send} />}
           {!keyboard && (wide ? <LimitLine g={g} open={setSheet} humans={humans} send={send} /> : <BottomBar g={g} send={send} open={setSheet} humans={humans} />)}
-          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={ui === 'board' ? null : () => setSheet({ type: 'make' })} />
+          <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={() => setSheet({ type: 'make' })} />
         </div>
       </div>
       {wide && <aside className="board-col" aria-label="Plan board">{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} />
@@ -498,7 +499,7 @@ function InfoSheet({ g, send, onClose, humans }) {
       <span className="label">At this table</span>
       {g.players.map((p) => (
         <div key={p.pcode} className="seat">
-          <Avatar p={p} /><span className="grow">{p.name}{p.isYou ? ' (you)' : ''}{p.limit && !p.isYou ? <><br /><span className="small muted">Shared: "{p.limitSay || p.limit}"</span></> : null}</span>
+          <Avatar p={p} /><span className="grow">{p.name}{p.isYou ? ' (you)' : ''}{p.limit && !p.isYou ? <span className="small muted shared-say">Shared: "{p.limitSay || p.limit}"</span> : null}</span>
           {p.isAI ? <span className="chip ai">AI player</span> : p.away ? <span className="chip warn">Away</span> : null}
         </div>
       ))}
@@ -689,7 +690,7 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
           if ((m.kind === 'cinema' || m.kind === 'plates') && g.chat.some((x) => x.kind === m.kind && x.id > m.id)) return null;
           if (m.kind === 'part') return wide
             ? <div key={m.id} className="m-row ai first"><span className="avatar ai" aria-hidden="true">AI</span><button className="card-ref" onClick={() => onFocus(m.id)}><span className="card-ref-k">{CARD_LABEL.part}</span><span className="card-ref-v">{m.text}</span><span className="card-ref-go">On the right ›</span></button></div>
-            : <div key={m.id} className="m-row ai first"><span className="avatar ai" aria-hidden="true">AI</span><div className="icard-wrap part-inline"><PartCard g={g} send={send} field={m.field} /></div></div>;
+            : <div key={m.id} className="m-row ai first"><span className="avatar ai" aria-hidden="true">AI</span><div className="icard-wrap part-inline"><PartCard g={g} send={send} field={m.field} compact /></div></div>;
           if (m.kind === 'booking' || m.kind === 'bill' || m.kind === 'map' || m.kind === 'cinema' || m.kind === 'plates' || m.kind === 'gen') {
             const bk = m.kind === 'booking' ? (g.bookings || []).find((x) => x.id === m.bookingId) : null;
             const mp = m.kind === 'map' ? (g.maps || []).find((x) => x.id === m.mapId) : null;
@@ -918,6 +919,7 @@ function Results({ g }) {
 // ---------- the end of a study round ----------
 // A short result, the round survey, then either "the next round starts when everyone has answered" or, after the
 // third round, the comparison of all three.
+const roundLabel = (s) => (s.round === 0 ? 'Practice' : `Round ${s.round} of ${s.of}`);
 function StudyDone({ g }) {
   const nav = useNavigate();
   const s = g.study;
@@ -928,13 +930,14 @@ function StudyDone({ g }) {
   return (
     <div className="wrap stack page">
       <header className="lobby-head">
-        <div><div className="label">Round {s.round} of {s.of} · {s.structure.name}</div><h1 style={{ margin: '2px 0 0' }}>{g.deal ? 'Your group made a plan' : g.outcome?.ended === 'time' ? 'Time is up' : 'Round over'}</h1></div>
+        <div><div className="label">{s.round === 0 ? 'Practice' : `${roundLabel(s)} · ${s.structure.name}`}</div><h1 style={{ margin: '2px 0 0' }}>{s.round === 0 ? 'Practice done' : g.deal ? 'Your group signed' : g.outcome?.ended === 'time' ? 'Time is up' : 'Round over'}</h1></div>
       </header>
       <section className={`result-card ${g.deal ? 'good' : ''}`}>
         {g.task.fields.map((f) => <div key={f.id} className="row between"><span className="muted small">{f.name}</span><strong className="plan-val">{name(f)}</strong></div>)}
         {g.me.limit && <div className="small" style={{ marginTop: 6 }}>Your private limit was: {g.me.limit.text}</div>}
       </section>
-      {!s.surveyed ? <RoundSurvey g={g} />
+      {s.round === 0 ? <section className="status-card go" aria-live="polite"><strong>Nice. Round 1 starts in a few seconds.</strong><span className="small">Same group. Now it counts: a real decision with a new private limit. This page moves on by itself.</span></section>
+        : !s.surveyed ? <RoundSurvey g={g} />
         : last ? (s.finalDone ? <div className="card thanks"><strong>Thank you, that is everything.</strong> You can close this page.</div> : <FinalSurvey g={g} />)
         : <section className="status-card go" aria-live="polite"><strong>Thanks. Round {s.round + 1} starts when everyone has answered.</strong><span className="small">Same you, same group: a new plan, a new private limit, and the AI works a different way. This page moves on by itself.</span></section>}
     </div>

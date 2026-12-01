@@ -1,7 +1,7 @@
 // Flexible wishes. People rarely want exactly one thing: "Friday or Saturday works", "I'm easy on the budget",
 // "I could do $30 if I have to". This module reads those from a chat message so the AI can note them, and works out
 // what an option means for each person: their pick, also fine, fine if needed, or ruled out.
-import { detectOptions, statesWish, topicIn } from './listener.js';
+import { detectOptions, statesWish, topicIn, isQuestion } from './listener.js';
 
 // "I'm flexible", "either works", "I can compromise", "whatever works for you guys".
 const FLEX_RE = /\b(?:i'?m|i am|im)\s+(?:pretty |very |totally |super )?(?:flexible|easy|open|down for (?:anything|whatever|either)|fine with (?:anything|whatever|either|any of (?:them|those)|both))\b|\b(?:either (?:works|one works|is fine|one is fine|way works|is good)|any (?:of (?:them|those) (?:work|works|is fine)|time works|day works|works for me)|both work|whatever works|i can compromise|i'?m happy to compromise|happy to compromise|can be flexible|could be flexible|open to (?:anything|whatever|either|both)|don'?t mind (?:which|either|whatever)|no preference|no strong (?:preference|opinion)|up to you(?: guys| all)?|i'?ll go with (?:whatever|the group|the majority))\b/i;
@@ -21,7 +21,7 @@ export function readFlex(task, text, people) {
   const found = detectOptions(task, s, people).filter((m) => !m.about && !m.negative);
   const wish = statesWish(s);
   const stretch = STRETCH_RE.test(s);
-  if (wish || stretch) {
+  if ((wish || stretch) && !isQuestion(s)) { // "utc or clairemont?" asks; "utc or clairemont works" says
     const byField = {};
     for (const m of found) (byField[m.field] = byField[m.field] || []).push(m.option);
     for (const [f, opts] of Object.entries(byField)) {

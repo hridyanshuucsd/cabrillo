@@ -23,16 +23,22 @@ import { SCENARIOS } from './scenarios.js';
 
 export const STRUCTURES = {
   board: { id: 'board', name: 'Full board', short: 'Full board', ui: 'board', mode: 'listen', style: 'quiet',
-    blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Open any part to pick. The AI answers in the chat when you write @AI.' },
+    blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Open any part and tick what works for you. You can still ask the AI anything, or ask it to make something.' },
   ask: { id: 'ask', name: 'Made when you ask', short: 'When you ask', ui: 'ask', mode: 'listen', style: 'quiet',
     blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.' },
   auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'quiet',
-    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about areas, the rent when you talk about money, a poll when you disagree. You can still ask it for anything.' }
+    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about areas, the rent when you talk about money, a poll when you disagree. You can still ask it for anything.' },
+  // A two-minute warm-up before round 1, on something easy, so round 1 is not also people learning the app. It teaches
+  // what both rounds share: the chat, asking the AI, ticking what works for you, making something, and signing.
+  practice: { id: 'practice', name: 'Practice', short: 'Practice', ui: 'board', mode: 'listen', style: 'quiet', practice: true,
+    blurb: 'A two-minute warm-up so you know your way around. Say hi, ask the AI something, tick what works for you, and sign. Nothing here is studied.' }
 };
+export const PRACTICE = process.env.STUDY_PRACTICE !== 'off';
+export const PRACTICE_SECONDS = { brief: 45, chat: 120 };
 // Two structures, back to back (Dec 1, on Steven's advice: two are easier to counterbalance and for people to keep
 // apart in the survey, and the session fits in about 30 minutes). Half the tables get A then B, half B then A.
 // STUDY_PAIR picks another pair, for example STUDY_PAIR=ask,auto.
-export const PAIR = (() => { const x = String(process.env.STUDY_PAIR || 'board,auto').split(',').map((y) => y.trim()).filter((y) => y in STRUCTURES); return x.length === 2 && x[0] !== x[1] ? x : ['board', 'auto']; })();
+export const PAIR = (() => { const x = String(process.env.STUDY_PAIR || 'board,auto').split(',').map((y) => y.trim()).filter((y) => y in STRUCTURES && y !== 'practice'); return x.length === 2 && x[0] !== x[1] ? x : ['board', 'auto']; })();
 export const ORDERS = [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]];
 export const ROUNDS_OF = 2;
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
@@ -78,7 +84,26 @@ export const ROUNDS = [
 ];
 // The scenario for a round (1, 2 or 3). It keeps the id "housing", so the map, the sample listings and the monthly cost
 // work in every round; variant says which round's situation it is.
+// The practice round: snacks for a study night. Easy, with a private limit each so people see how those work.
+const o = (id, name, kw) => ({ id, name, kw });
+export const PRACTICE_TASK = {
+  id: 'practice', title: 'Practice: snacks for study night', short: 'Practice: study night',
+  prompt: 'Warm-up: your group is meeting to study. Agree on a snack and a time. Two minutes, and nothing here is studied.',
+  fields: [
+    { id: 'snack', name: 'Snack', options: [o('pizza', 'Pizza', ['pizza']), o('tacos', 'Tacos', ['taco', 'tacos']), o('sushi', 'Sushi', ['sushi']), o('boba', 'Boba', ['boba', 'bubble tea'])] },
+    { id: 'when', name: 'When', options: [o('t7', 'Tonight at 7', ['7', 'seven', 'tonight at 7']), o('t9', 'Tonight at 9', ['9', 'nine', 'tonight at 9']), o('noon', 'Tomorrow at noon', ['tomorrow', 'noon', 'lunch'])] }
+  ],
+  limits: [
+    L('practice', 'fish', 'You do not eat fish.', ['fish', 'sushi'], (p) => p.snack === 'sushi', { snack: 'pizza' }, 'I do not eat fish, so not sushi.'),
+    L('practice', 'class8', 'You have a class until 8:30 tonight.', ['class', '8:30'], (p) => p.when === 't7', { when: 'noon' }, 'I have class until 8:30 tonight.'),
+    L('practice', 'nocaffeine', 'You cannot have caffeine at night.', ['caffeine', 'boba'], (p) => p.snack === 'boba' && p.when !== 'noon', { snack: 'tacos' }, 'No caffeine at night for me.'),
+    L('practice', 'cash8', 'You only have $8 on you.', ['$8', 'money', 'cheap'], (p) => p.snack === 'sushi', { snack: 'tacos' }, 'I only have about 8 dollars.'),
+    L('practice', 'early', 'You have an exam early tomorrow, so nothing late tonight.', ['exam', 'late', 'early'], (p) => p.when === 't9', { when: 'noon' }, 'I have an exam early tomorrow, so not late tonight.')
+  ],
+  info: []
+};
 export function studyTask(round) {
+  if (round === 0) return { ...PRACTICE_TASK, variant: 'practice' };
   const r = ROUNDS[(Math.max(1, round) - 1) % ROUNDS.length];
   return { ...housing, id: 'housing', variant: r.variant, title: r.title, short: r.short, prompt: r.prompt, fields: r.fields, limits: r.limits, info: r.info };
 }
@@ -93,7 +118,11 @@ export const ROUND_ITEMS = [
   ['useful', 'The cards and tools helped our group decide.'],
   ['planOk', 'The plan we ended up with works for me.'],
   ['ownership', 'Our group, not the AI, made the plan.'],
-  ['effort', 'Getting to a plan took a lot of effort.']
+  ['effort', 'Getting to a plan took a lot of effort.'],
+  // did people notice the difference? (a manipulation check)
+  ['aiBuilt', 'In this round, the AI added things to the screen on its own.'],
+  // the social side
+  ['others', 'I could tell what the others in the group wanted.']
 ];
 export const FINAL_ITEMS = [
   ['prefer', 'Which would you want in a real group chat with your friends?'],

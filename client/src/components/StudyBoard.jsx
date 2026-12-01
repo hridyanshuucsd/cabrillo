@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GenTool } from './GenTool.jsx';
-import { StudyPart, Faces, Signatures, PartPoll } from './StudyParts.jsx';
+import { StudyPart, Faces, Signatures, PartPoll, ChipPart } from './StudyParts.jsx';
 import { InlineCard } from './Cards.jsx';
 import { Cost } from './Extras.jsx';
 
@@ -24,6 +24,11 @@ const leadCodes = (row) => (row.leader ? row.options.find((o) => o.option === ro
 // The lease, drafted: one clause per part, folded until you open it, and signature lines at the end.
 export function FullBoard({ g, send, onAccept }) {
   const [open, setOpen] = useState(() => new Set());
+  // "@AI show the rent" on the board round: the AI says where it is and opens that part for whoever asked
+  const lastOpen = [...g.chat].reverse().find((m) => m.open && m.openFor === g.me.pcode);
+  useEffect(() => { if (lastOpen) setOpen((x) => new Set([...x, lastOpen.open])); }, [lastOpen?.id]);
+  const lease = g.task.id === 'housing';
+  const made = madeItems(g).filter((m) => m.kind === 'gen');
   const toggle = (id) => {
     const on = !open.has(id);
     const next = new Set(open); if (on) next.add(id); else next.delete(id);
@@ -34,8 +39,9 @@ export function FullBoard({ g, send, onAccept }) {
   const cost = g.board?.x?.cost;
   return (
     <div className="fboard">
+      <PracticeSteps g={g} />
       <header className="draft-head">
-        <div className="draft-title"><strong>{g.task.short}</strong><span className="draft-sub">Lease draft · {set} of {g.panel.length} clauses agreed</span></div>
+        <div className="draft-title"><strong>{g.task.short}</strong><span className="draft-sub">{lease ? 'Lease draft' : 'The plan'} · {set} of {g.panel.length} {lease ? 'clauses' : 'parts'} agreed</span></div>
         <div className="draft-meter" aria-hidden="true">{g.panel.map((f) => <i key={f.id} className={f.status} />)}</div>
       </header>
       {g.panel.map((row, i) => {
@@ -63,8 +69,26 @@ export function FullBoard({ g, send, onAccept }) {
           {open.has('cost') && <div className="fsec-body"><Cost x={g.board.x} /></div>}
         </section>
       )}
+      {made.length > 0 && <>
+        <div className="label">Made in this chat</div>
+        {made.map((m) => <div key={m.id} className="made-current"><ItemBody g={g} send={send} m={m} /></div>)}
+      </>}
       <Signatures g={g} onAccept={onAccept} />
     </div>
+  );
+}
+
+// The practice round's checklist: what both real rounds share, ticked off as each person does it.
+export function PracticeSteps({ g }) {
+  const p = g.study?.practice;
+  if (!p) return null;
+  const steps = [['said', 'Say hi in the chat'], ['asked', 'Ask the AI anything: start a message with @AI'], ['ticked', 'Tick every option that works for you'], ['made', 'Make something: tap + or write "@AI make a poll: chips or cookies"'], ['signed', 'Sign once both parts are agreed']];
+  const done = steps.filter(([k]) => p[k]).length;
+  return (
+    <section className="practice" aria-label="Practice steps">
+      <div className="row between"><strong>Practice</strong><span className="tiny muted">{done} of {steps.length} done</span></div>
+      {steps.map(([k, t]) => <div key={k} className={`pstep ${p[k] ? 'done' : ''}`}><span className="tick" aria-hidden="true">{p[k] ? '✓' : ''}</span><span>{t}</span></div>)}
+    </section>
   );
 }
 
@@ -88,14 +112,16 @@ export function itemLabel(g, m) {
   return { k: { map: 'Map', booking: 'Booking', bill: 'Who owes what' }[m.kind] || 'Card', v: m.text };
 }
 
-export function PartCard({ g, send, field }) {
+export function PartCard({ g, send, field, compact }) {
+  const [more, setMore] = useState(false);
   const row = g.panel.find((f) => f.id === field);
   if (!row) return null;
   const i = g.panel.indexOf(row);
   return (
     <section className={`part-card st-${row.status}`}>
       <div className="part-card-head"><span className="clause-n" aria-hidden="true">{i + 1}</span><strong className="grow">{row.name}</strong><span className={`fsec-state ${row.status}`}>{row.status === 'agreed' ? row.leaderName : STATUS[row.status]}</span></div>
-      <StudyPart g={g} send={send} id={field} />
+      {compact && !more ? <><ChipPart g={g} send={send} id={field} /><button className="linkbtn small" style={{ alignSelf: 'flex-start', padding: 0, minHeight: 28 }} onClick={() => setMore(true)}>{field === 'area' ? 'Map and prices' : 'Details'}</button></>
+        : <StudyPart g={g} send={send} id={field} />}
     </section>
   );
 }

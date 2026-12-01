@@ -19,7 +19,7 @@ const TRAVEL = (plan, place, n) => {
 };
 export const COSTS = {
   outing: (p, n, pl) => [...(p.where === 'oldtown' ? [{ label: 'Food in Old Town', amount: 15 }] : p.where === 'balboa' ? [{ label: 'A museum, if you go in', amount: 12, optional: true }] : p.where ? [{ label: `${p.where === 'cove' ? 'The cove' : 'The hike'} is free`, amount: 0 }] : []), ...TRAVEL(p, pl, n)],
-  dinner: (p, n, pl) => [...(p.where ? [{ label: 'The meal', amount: { pricecenter: 10, hillcrest: 14, littleitaly: 14, convoy: 30, bbqbrunch: 28, lajolla: 16, mercato: 12, campuscafe: 9, wings: 22, utc: 16, oldtown: 13, trucks: 11 }[p.where] || 20 }] : []), ...TRAVEL(p, pl, n)],
+  dinner: (p, n, pl) => [...(p.where ? [{ label: 'Dinner', amount: { pricecenter: 10, hillcrest: 14, littleitaly: 14, convoy: 30, bbqbrunch: 28, lajolla: 16, mercato: 12, campuscafe: 9, wings: 22, utc: 16, oldtown: 13, trucks: 11 }[p.where] || 20 }] : []), ...TRAVEL(p, pl, n)],
   trip: (p, n) => {
     const days = p.stay === 'daytrip' ? 1 : 2;
     return [

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { Table } from './game.js';
 import { DEFAULT_TASK, MIXED, ORDER } from './tasks.js';
-import { ORDERS, ROUNDS_OF } from './study.js';
+import { ORDERS, ROUNDS_OF, PRACTICE } from './study.js';
 
 const SCALE = Number(process.env.TIME_SCALE || 1);
 const FILL_AFTER = Number(process.env.FILL_AFTER_SECONDS || 60) * 1000; // Play now: AI fills empty seats after this wait
@@ -112,8 +112,9 @@ export class Lobby {
     if (room.aiMode === 'study') {
       const order = ORDERS[n % ORDERS.length];
       // every round is the same lease decision in a new situation (study.js)
-      study = { series: crypto.randomBytes(4).toString('hex'), round: 1, of: ROUNDS_OF, order, structure: order[0] };
-      task = 'housing';
+      // a short practice round first (round 0), then the rounds that count
+      study = { series: crypto.randomBytes(4).toString('hex'), round: PRACTICE ? 0 : 1, of: ROUNDS_OF, order, structure: PRACTICE ? 'practice' : order[0] };
+      task = PRACTICE ? 'practice' : 'housing';
     }
     const table = new Table({ io: this.io, room, humans, mode, taskId: task, number: n + 1, forming, target: room.kind === 'class' ? room.groupSize : 5, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
@@ -307,7 +308,7 @@ export class Lobby {
 
   makeTableSync(room, humans) {
     const n = room.tablesMade; room.tablesMade++;
-    const study = room.aiMode === 'study' ? { series: crypto.randomBytes(4).toString('hex'), round: 1, of: ROUNDS_OF, order: ORDERS[n % ORDERS.length], structure: ORDERS[n % ORDERS.length][0] } : null;
+    const study = room.aiMode === 'study' ? { series: crypto.randomBytes(4).toString('hex'), round: PRACTICE ? 0 : 1, of: ROUNDS_OF, order: ORDERS[n % ORDERS.length], structure: PRACTICE ? 'practice' : ORDERS[n % ORDERS.length][0] } : null;
     const table = new Table({ io: this.io, room, humans, mode: room.aiMode === 'compare' ? (n % 2 === 0 ? 'listen' : 'ask') : room.aiMode, taskId: study ? 'housing' : room.task === MIXED ? room.order[n % room.order.length] : room.task, number: n + 1, study, onDone: (t) => this.onDone(t) });
     this.tables.set(table.id, table);
     room.tableIds.push(table.id);
@@ -353,7 +354,8 @@ export class Lobby {
 
   onDone(table) {
     // a study round moves on by itself if someone never sends the survey
-    if (table.study && table.study.round < table.study.of) setTimeout(() => this.nextRound(table).catch((e) => console.error('next round failed', e.message)), 4 * 60 * 1000 * SCALE_SWEEP);
+    // a study round moves on by itself if someone never sends the survey; the practice round has none, so it moves on at once
+    if (table.study && table.study.round < table.study.of) setTimeout(() => this.nextRound(table).catch((e) => console.error('next round failed', e.message)), table.study.round === 0 ? 3500 : 4 * 60 * 1000 * SCALE_SWEEP);
     setTimeout(() => {
       this.tables.delete(table.id);
       for (const [k, id] of this.playerTable) if (id === table.id) this.playerTable.delete(k);

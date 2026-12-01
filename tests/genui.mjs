@@ -49,7 +49,8 @@ check('at most ten options', G.checkSpec({ blocks: [{ type: 'choice', options: A
   const tool = { id: 1, spec: G.quickSpec('@AI make a poll: pizza, tacos or sushi', dinner), answers: [], by: 'P01' };
   G.answer(tool, 'P01', 0, ['pizza']); G.answer(tool, 'P02', 0, ['pizza']); G.answer(tool, 'P03', 0, ['sushi', 'tacos']);
   const v = G.viewTool(tool, 'P01', (c) => c);
-  check('a poll counts single picks', v.blocks[0].options.find((o) => o.id === 'pizza').count === 2 && v.blocks[0].options.find((o) => o.id === 'sushi').count === 1 && v.blocks[0].options.find((o) => o.id === 'tacos').count === 0);
+  check('a poll takes every option that works for each person', tool.spec.blocks[0].multi && v.blocks[0].options.find((o) => o.id === 'pizza').count === 2 && v.blocks[0].options.find((o) => o.id === 'sushi').count === 1 && v.blocks[0].options.find((o) => o.id === 'tacos').count === 1);
+  check('"pick one" makes a single-choice poll', G.quickSpec('@AI make a poll, pick one: pizza or tacos', dinner).blocks[0].multi === false);
   check('an option that is not in the poll is ignored', (G.answer(tool, 'P04', 0, ['caviar']), !tool.answers[0].P04));
   G.editTool(tool, 'add', { block: 0, label: 'Ramen' });
   check('anyone can add an option', tool.spec.blocks[0].options.some((o) => o.label === 'Ramen'));

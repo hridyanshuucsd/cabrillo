@@ -2,13 +2,13 @@ import crypto from 'node:crypto';
 import { taskById, fieldName, optionName, planComplete } from './tasks.js';
 import { applyMessage, buildPanel, findConflict, topicOf, topicIn, isQuestion, statesWish, detectOptions, sameMessage } from './listener.js';
 import { q, logEvent } from './db.js';
-import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec } from './ai.js';
+import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec, suggestUi } from './ai.js';
 import { planWhen, clock, openAt, forecast, sky, buildItinerary, BRING, OUTDOOR, NO_TRIP } from './artifacts.js';
 import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDates, HACK_MILESTONES, TICKETS, ROOMS, roomSlots, LISTINGS, perPerson, TRUCKS, PER_MILE, truckQuote,
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
 import { FACTS, ROLE, BILLS, firstPerson } from './facts.js';
 import { MAKE_RE, REMIX_RE, listIn as listInText, quickSpec, checkSpec, SPEC_SYSTEM, answer as toolAnswerOf, viewTool, editTool, carryAnswers } from './genui.js';
-import { STRUCTURES, ROUND_MINUTES, BRIEF_SECONDS, ROUND_ITEMS, FINAL_ITEMS, studyTask } from './study.js';
+import { STRUCTURES, ROUND_MINUTES, BRIEF_SECONDS, ROUND_ITEMS, FINAL_ITEMS, studyTask, PRACTICE_SECONDS } from './study.js';
 import { readFlex, stance } from './flex.js';
 import { PICKUP, placeField, placeOf, placesOf, estimate, route, rideOptions, slotsFor, driver, driverStart, fieldKind, searchPlaces, HOMES, homeFrom, waysFor } from './places.js';
 
@@ -94,7 +94,7 @@ const pickOne = (xs) => xs[Math.floor(Math.random() * xs.length)];
 const rand = (a, b) => a + Math.random() * (b - a);
 const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ASK_AI = /(^|\s)@ai\b/i;
-const list = (names) => names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+const list = (names, word = 'and') => names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names[names.length - 1]}`;
 const STOP = new Set(['need', 'have', 'that', 'this', 'with', 'from', 'will', 'want', 'cannot', 'only', 'must', 'more', 'than', 'most', 'least', 'they', 'them', 'there', 'because', 'about', 'would', 'could', 'should', 'just', 'really', 'very', 'before', 'after', 'until', 'every']);
 
 // A limit a person wrote themselves. The app cannot check a plan against it, so the person says whether the plan fits.
@@ -479,7 +479,7 @@ export class Table {
     if (stage === 'done') { this.finish(); this.broadcast(); return; }
     this.log('system', 'stage_started', { stage });
     if (stage === 'setup') {
-      const brief = this.study ? (this.study.round === 1 ? BRIEF_SECONDS.first : BRIEF_SECONDS.later) : DURATIONS.setup;
+      const brief = this.study ? (this.study.round === 0 ? PRACTICE_SECONDS.brief : this.study.round === 1 ? BRIEF_SECONDS.first : BRIEF_SECONDS.later) : DURATIONS.setup;
       this.stageEndsAt = Date.now() + sec(brief);
       this.later(brief, () => this.enter('chat'));
     }
@@ -493,8 +493,10 @@ export class Table {
       this.starter = st ? st.pcode : null;
       if (this.study) {
         this.style = this.study.structureDef.style || this.style;
-        this.stageEndsAt = Date.now() + sec(ROUND_MINUTES * 60);
-        this.log('system', 'study_round_started', { series: this.study.series, round: this.study.round, structure: this.study.structure, ui: this.ui(), variant: this.task.variant, minutes: ROUND_MINUTES });
+        const secs = this.study.round === 0 ? PRACTICE_SECONDS.chat : ROUND_MINUTES * 60;
+        this.stageEndsAt = Date.now() + sec(secs);
+        this.log('system', 'study_round_started', { series: this.study.series, round: this.study.round, order: this.study.order, structure: this.study.structure, ui: this.ui(), variant: this.task.variant, minutes: secs / 60,
+          people: this.humans().length, ai_players: this.ais().length });
       }
       if (this.style === null) this.style = this.humans().length >= 4 ? 'active' : 'light';
       this.log('system', 'stage_intro', { stage, starter: this.starter, ai_style: this.mode === 'listen' ? this.style : null });
@@ -646,6 +648,7 @@ export class Table {
     const auto = this.autoUi();
     if (auto && this.listening() && !p.isAI && MAKE_RE.test(text)) { if (!(this.study && this.uiRequest(p, text, 'auto'))) this.makeTool(p, text, this.study ? 'auto' : 'chat'); }
     else if (this.ui() === 'auto' && !p.isAI && this.autoUiFrom([...changes.map((c) => c.field), topicIn(this.task, text)])) { /* brought up a part or a poll */ }
+    else if (this.ui() === 'auto' && !p.isAI && aiMode() !== 'scripted') this.modelUi(); // the rules saw nothing: the model may
     else if (this.study) { /* nothing else appears on its own in a study round */ }
     else if (this.listening() && !p.isAI && IDEA_RE.test(text) && !this.mainHasIdeas()) this.idea(p.key, { auto: false, quiet: true });
     else if (this.task.id === 'movie' && (this.listening() || /@ai\b/i.test(text)) && !p.isAI && CINEMA_RE.test(text)) this.openCinema(p, 'chat');
@@ -779,6 +782,7 @@ export class Table {
     const priv = !!opts?.private;
     const to = priv ? p.key : null;
     if (priv) p.privateAsks = (p.privateAsks || 0) + 1; else { p.msgs++; p.lastMsgAt = Date.now(); }
+    p.asks = (p.asks || 0) + 1;
     const qm = this.pushChat({ from: p.pcode, name: p.name, kind: 'question', text, to, ...(priv ? { private: true } : {}) });
     p.actSeq = qm.id;
     if (!priv) { this.discover([topicIn(this.task, text)], 'question'); this.noteTopic(topicIn(this.task, text)); }
@@ -1025,6 +1029,11 @@ export class Table {
     this.deal = { plan: { ...this.plan }, ways: JSON.parse(JSON.stringify(this.ways)), t: this.t };
     this.log('system', 'deal_locked', { plan: this.plan, ways: this.ways, accepted_by: this.humans().filter((h) => this.accepts[h.key]).map((h) => h.pcode) });
     this.sys(`Plan locked: ${this.planText(this.plan, this.ways)}.`, 'deal_summary');
+    // a warm word when the group signs, the same in every round
+    if (this.study) {
+      const keeps = this.players.filter((x) => x.limitSharedAt !== null && !x.custom).every((x) => !this.limitOf(x).violates(this.plan));
+      this.aiSay(`Signed! Nice work, everyone${keeps ? ': the plan keeps every limit that was shared' : ''}.`, 'signed_cheer', null, true);
+    }
     this.clearStageTimers();
     this.timers.push(setTimeout(() => this.enter('done'), 2500));
     this.broadcast();
@@ -1459,7 +1468,7 @@ export class Table {
     if (!f || !row || this.stage !== 'chat' || this.deal) return null;
     let ids = row.options.filter((o) => (o.who || []).length).map((o) => o.option);
     if (ids.length < 2) ids = f.options.map((o) => o.id);
-    const spec = checkSpec({ title: `${f.name}: pick between these`, blocks: [{ type: 'choice', label: `${f.name}: which one?`, field: f.id, options: ids.map((id) => ({ id, label: optionName(this.task, f.id, id) })) }] });
+    const spec = checkSpec({ title: `${f.name}: which of these work for you?`, blocks: [{ type: 'choice', multi: true, label: `${f.name}: tick every one that works for you`, field: f.id, options: ids.map((id) => ({ id, label: optionName(this.task, f.id, id) })) }] });
     if (!spec) return null;
     const tool = { id: this.tools.length + 1, spec, by: by?.pcode || 'AI', madeAt: Date.now(), at: this.t, prompt: `${f.name} poll`, answers: [], version: 1, refining: false };
     this.tools.push(tool);
@@ -1468,12 +1477,12 @@ export class Table {
     this.uiItem(by, via, { kind: 'poll', field, tool: tool.id, options: ids });
     return tool;
   }
-  // A poll tied to a part of the plan always shows each person's current pick for that part.
+  // A poll tied to a part of the plan always shows what works for each person on that part (their pick and their marks).
   mirrorPolls() {
     for (const t of this.tools) t.spec.blocks.forEach((b, bi) => {
       if (!b.field || b.type !== 'choice') return;
       const ok = new Set(b.options.map((o) => o.id)), out = {};
-      for (const [code, prefs] of Object.entries(this.prefs)) if (ok.has(prefs?.[b.field])) out[code] = [prefs[b.field]];
+      for (const p of this.players) { const w = this.worksFor(p.pcode, b.field).filter((o) => ok.has(o)); if (w.length) out[p.pcode] = w; }
       t.answers[bi] = out;
     });
   }
@@ -1494,6 +1503,23 @@ export class Table {
     if (split) { polled[split.id] = true; this.fieldPoll(split.id, null, 'auto'); return true; }
     return false;
   }
+  // "Made as you talk" with a model: when the rules see nothing to build, ask the model, at most every 20 seconds.
+  async modelUi() {
+    if (this.modelUiBusy || Date.now() - (this.modelUiAt || 0) < sec(20) || Date.now() - (this.lastUiAt || 0) < sec(6)) return;
+    this.modelUiBusy = true; this.modelUiAt = Date.now();
+    try {
+      const shown = Object.keys(this.autoShown || {});
+      const s = await suggestUi({ fields: this.task.fields.map((f) => `${f.name} [${f.id}]`).join('; '), shown: shown.join(', '), recent: this.recentChat(8) });
+      if (!s || this.stage !== 'chat' || this.deal || this.ui() !== 'auto') return;
+      const field = this.task.fields.find((f) => f.id === s.field)?.id;
+      this.log('AI', 'ui_model_pick', { pick: s });
+      if (s.kind === 'part' && field && !shown.includes(field)) this.showPart(field, null, 'auto');
+      else if (s.kind === 'poll' && field && !this.autoPolled?.[field] && !this.task.fields.find((f) => f.id === field).personal) { (this.autoPolled = this.autoPolled || {})[field] = true; this.fieldPoll(field, null, 'auto'); }
+      else if (s.kind === 'tool' && typeof s.request === 'string' && s.request.trim()) this.makeTool({ pcode: 'AI' }, `make a ${s.request.trim().slice(0, 120)}`, 'auto');
+      else return;
+      this.broadcast();
+    } finally { this.modelUiBusy = false; }
+  }
   // A request to the AI for something on the side ("@AI show the map", "@AI make a poll for when"). Returns true when it
   // handled the request.
   // via: 'ask' (@AI), 'button' (the + button: always a request to make something) or 'auto' (said in the chat, in the
@@ -1503,10 +1529,10 @@ export class Table {
     const field = topicIn(this.task, text) || (MAP_RE.test(text) ? placeField(this.task) : null);
     const make = via === 'button' || MAKE_RE.test(text), show = SHOW_RE.test(text) || MAP_RE.test(text);
     if (!make && !show) return false;
-    if (u === 'board') {
-      const where = field ? `Open ${fieldName(this.task, field)} on the board on the right` : 'Everything is in the sections on the board on the right';
+    if (u === 'board' && field && !listInText(text).length) {
+      // it is already on the board: say where, and open that part for the person who asked
       this.log(p.pcode, 'ui_request', { ui: u, via, text, field, handled: 'pointer' });
-      this.aiSay(`${where}. Everything for this round is already there.`, 'ui_pointer', { field, question: text }, true, null, { answer: true });
+      this.aiSay(`${fieldName(this.task, field)} is on the board on the right. I opened it for you.`, 'ui_pointer', { field, question: text }, true, null, { answer: true, open: field, openFor: p.pcode });
       return true;
     }
     this.log(p.pcode, 'ui_request', { ui: u, via, text, field, handled: field && !listInText(text).length ? (/\b(poll|vote)\b/i.test(text) ? 'poll' : 'part') : make ? 'tool' : 'none' });
@@ -1541,7 +1567,7 @@ export class Table {
     };
   }
   makeTool(p, text, via) {
-    if (this.stage !== 'chat' || this.deal || this.ui() === 'board') return;
+    if (this.stage !== 'chat' || this.deal) return;
     const last = this.tools.at(-1);
     if (last && last.by === p.pcode && Date.now() - last.madeAt < 3000 && last.prompt === String(text).replace(/@ai\b/gi, '').trim().slice(0, 140)) return; // a double send
     const spec = quickSpec(text, this.task);
@@ -1593,7 +1619,16 @@ export class Table {
     this.log(p.pcode, 'tool_answer', { tool: tool.id, block: Number(block) || 0, value });
     // a poll tied to a part of the plan: the vote is a pick
     const b = tool.spec.blocks[Number(block) || 0];
-    if (b?.field && b.type === 'choice') return this.pick(key, b.field, (tool.answers[Number(block) || 0]?.[p.pcode] || [])[0] || '');
+    if (b?.field && b.type === 'choice') { // each option ticked or not is a mark: works for me, or not said
+      const now = new Set(tool.answers[Number(block) || 0]?.[p.pcode] || []), was = new Set(this.worksFor(p.pcode, b.field));
+      const marks = ((this.avail[p.pcode] = this.avail[p.pcode] || {})[b.field] = this.avail[p.pcode][b.field] || {});
+      for (const o of b.options) {
+        if (now.has(o.id) && !was.has(o.id)) marks[o.id] = 'yes';
+        if (!now.has(o.id) && was.has(o.id)) { delete marks[o.id]; if (this.prefs[p.pcode]?.[b.field] === o.id) delete this.prefs[p.pcode][b.field]; }
+      }
+      p.picks++; this.discover([b.field], 'tap'); this.availPicks(b.field); this.worksLine(p, b.field);
+      return this.afterChange();
+    }
     this.broadcast();
   }
   toolEdit(key, id, op, arg) {
@@ -1776,13 +1811,37 @@ export class Table {
     p.picks++; p.actSeq = this.seq;
     this.discover([field], 'tap');
     this.log(p.pcode, 'availability', { field, option, value: marks[option] || null });
+    // nothing left marked: the pick those marks made goes too
+    const mine = this.prefs[p.pcode] || {};
+    if (!Object.values(marks).some((v) => v === 'yes' || v === 'maybe') && mine[field] === option && !value) delete mine[field];
     this.availPicks(field);
-    this.note(`${p.name}: ${optionName(this.task, field, option)} ${marks[option] || 'cleared'}`);
+    if (this.study) this.worksLine(p, field); else this.note(`${p.name}: ${optionName(this.task, field, option)} ${marks[option] || 'cleared'}`);
     this.afterChange();
   }
+  // Every option that works for a person on one part: what they marked yes, and their pick.
+  worksFor(pcode, field) {
+    const m = this.avail[pcode]?.[field] || {}, pick = this.prefs[pcode]?.[field];
+    const out = Object.keys(m).filter((o) => m[o] === 'yes');
+    if (pick && !out.includes(pick) && m[pick] !== 'no') out.unshift(pick);
+    return out;
+  }
+  // In the chat, taps show as one line per person, updated while they keep tapping: "Maya is fine with UTC or Clairemont".
+  worksLine(p, field) {
+    const opts = this.worksFor(p.pcode, field).map((o) => optionName(this.task, field, o));
+    const fname = fieldName(this.task, field).toLowerCase();
+    const text = opts.length ? `${p.name} ticked ${list(opts)} for ${fname}.` : `${p.name} cleared ${fname}.`;
+    const last = this.chat[this.chat.length - 1];
+    if (last && last.kind === 'pick' && last.from === p.pcode && last.works === field) this.chat.pop();
+    const m = this.pushChat({ from: p.pcode, name: p.name, kind: 'pick', works: field, picks: { [field]: this.prefs[p.pcode]?.[field] || null }, text });
+    p.actSeq = m.id;
+  }
   availScore(field) {
+    // everyone counts: a pick said in the chat or tapped is a yes, marks add the other options that work for them
     const score = {};
-    for (const m of Object.values(this.avail)) for (const [o, v] of Object.entries(m[field] || {})) score[o] = (score[o] || 0) + (v === 'yes' ? 1 : v === 'maybe' ? 0.4 : 0);
+    for (const p of this.players) {
+      for (const o of this.worksFor(p.pcode, field)) score[o] = (score[o] || 0) + 1;
+      for (const [o, v] of Object.entries(this.avail[p.pcode]?.[field] || {})) if (v === 'maybe') score[o] = (score[o] || 0) + 0.4;
+    }
     return score;
   }
   availPicks(field) {
@@ -2674,6 +2733,7 @@ export class Table {
         ui: this.ui(), variant: this.task.variant || null, minutes: ROUND_MINUTES, endsAt: this.stage === 'chat' ? this.stageEndsAt : null,
         surveyed: !!(me && this.surveys?.[`${me.pcode}:${this.study.round}`]), finalDone: !!(me && this.surveys?.[`${me.pcode}:0`]),
         names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: STRUCTURES[id].name, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,
+        practice: this.study.round === 0 && me ? { said: me.msgs > 0, asked: (me.asks || 0) > 0, ticked: this.task.fields.some((f) => this.worksFor(me.pcode, f.id).length), made: this.tools.some((t) => t.by === me.pcode), signed: !!this.accepts[key] || !!this.deal } : null,
         next: this.nextTableId || null } : null,
       travel: this.stage === 'chat' || this.stage === 'done' ? this.travelView(me) : null,
       topic: this.topic && Date.now() - (this.topicAt || 0) < 180000 ? this.topic : null,
@@ -3112,7 +3172,7 @@ export class Table {
     const name = (c) => this.nameOf(this.byCode(c)) || c;
     const avail = {};
     for (const f of this.task.fields) {
-      if (['place', 'travel'].includes(fieldKind(this.task, f))) continue; // a grid for every part with shared options
+      if (fieldKind(this.task, f) === 'travel' || (fieldKind(this.task, f) === 'place' && !this.study)) continue; // every part with shared options (in a study, places too)
       // one row per seat: what they marked, or their pick (from the chat or a tap) as a yes. AI players show only their pick.
       avail[f.id] = { score: this.availScore(f.id), rows: this.players.map((x) => {
         const marks = !x.isAI && this.avail[x.pcode]?.[f.id] ? { ...this.avail[x.pcode][f.id] } : {};

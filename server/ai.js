@@ -117,6 +117,34 @@ export async function warmUp() {
   } catch (e) { console.error('AI warm-up failed (the app uses scripted lines until a call works):', e.message); }
 }
 
+// A live check for hosts before class: one tiny call, how long it took, and which model answered. Never shows a key.
+export async function aiPing() {
+  if (aiMode() === 'scripted') return { ok: false, ai: 'scripted', note: 'No AI key is set, so the AI uses scripted lines.' };
+  const t0 = Date.now();
+  try { const r = await chat('You are a test.', 'Reply with the word ok.', 20, { timeoutMs: 15000 }); return { ok: !!r?.text, ai: aiMode(), model: state.model, ms: Date.now() - t0 }; }
+  catch (e) { return { ok: false, ai: aiMode(), model: state.model, ms: Date.now() - t0, note: String(e.message).slice(0, 160) }; }
+}
+
+// "Made as you talk": when the rules see nothing to build, the model may. It picks at most one thing from a short menu,
+// or nothing, and the app builds it the usual way. Quick, and skipped when the model is busy.
+const UI_PICK = `You decide whether something should appear beside a group chat, where a small group of students is making one plan together. Look at the last messages. Only suggest something when it would clearly help right now; most of the time the answer is none.
+Reply with JSON only, one of:
+{"kind": "part", "field": "<part id>"}   show one part of the plan (its options, who each works for), when people are talking about it
+{"kind": "poll", "field": "<part id>"}   a poll on one part, when people clearly disagree about it
+{"kind": "tool", "request": "<what to make, in a few words, e.g. poll: pizza night or game night>"}   a small tool for something outside the parts of the plan
+{"kind": "none"}`;
+export async function suggestUi(ctx) {
+  try {
+    const user = `Parts of the plan (ids in brackets): ${ctx.fields}
+Already shown: ${ctx.shown || 'nothing yet'}
+Recent chat (newest last):
+${ctx.recent}`;
+    const r = await chat(UI_PICK, user, 120, { json: true, timeoutMs: 5000, low: true });
+    if (!r?.text) return null;
+    return jsonObjects(unfence(r.text)).find((o) => typeof o.value?.kind === 'string')?.value || null;
+  } catch { return null; }
+}
+
 // ---------- reading what the model wrote ----------
 const str = (x, n) => String(x ?? '').replace(/—|–/g, ', ').replace(/\s+/g, ' ').trim().slice(0, n);
 const strs = (a, k, n) => (Array.isArray(a) ? a : []).map((x) => str(x, n)).filter(Boolean).slice(0, k);
@@ -207,6 +235,7 @@ ${ctx.recent || '(nothing yet)'}`;
 const ASK = `You are the AI in Cabrillo, a clearly labeled AI assistant inside a small student group chat where the group is making one plan.
 Someone tagged you with @AI. Answer whatever they ask: about the plan, the options, the places, logistics, splitting costs, what to bring, ideas, or anything else, including questions that have nothing to do with the plan. Be helpful and specific, like a friendly, organized classmate.
 Rules:
+- Be socially warm, like a good friend who is also organized: friendly and encouraging, a little light humor is fine. If someone sounds stressed, unsure or left out, acknowledge it in a few words. When the group is split, name what each side cares about so nobody feels brushed aside, and invite anyone who has not weighed in.
 - You never vote, never decide for the group, and never pick a winner between the group's options; lay out trade-offs instead. For anything outside the plan (facts, ideas, advice, math), answer directly.
 - You cannot see anyone's private limit unless it was shared in the chat. Never guess one.
 - The game's own prices, times and limits are invented: for those, use only the information given. Real-world facts about real places are fine.

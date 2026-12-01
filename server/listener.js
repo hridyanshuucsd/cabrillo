@@ -95,7 +95,12 @@ export function applyMessage(task, prefs, pcode, text, people) {
   const mine = prefs[pcode] || (prefs[pcode] = {});
   const changes = [];
   const wish = statesWish(text);
-  for (const m of detectOptions(task, text, people)) {
+  const found = detectOptions(task, text, people);
+  // "singles or shared rooms?": a question that names two or more options of one part asks the group; it is not a wish
+  const asking = new Set();
+  if (isQuestion(text)) { const n = {}; for (const m of found) if (!m.about && !m.negative) n[m.field] = (n[m.field] || 0) + 1; for (const [f, k] of Object.entries(n)) if (k >= 2) asking.add(f); }
+  for (const m of found) {
+    if (asking.has(m.field) && !m.about && !m.negative) { changes.push({ ...m, kind: 'asked_about' }); continue; }
     if (m.about) {
       changes.push({ ...m, kind: 'about_other' });
     } else if (m.negative) {

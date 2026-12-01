@@ -238,6 +238,12 @@ export async function transcript(room, sessionId) {
     else if (l.type === 'map_shown' || l.type === 'route_shown') { row.kind = 'AI card'; row.text = l.type === 'map_shown' ? `map of the options${p.auto ? ' (added by the AI)' : ` (asked for by ${p.requested_by})`}` : `route to ${anyOpt(p.place)} (${p.mode === 'transit' ? 'bus or trolley' : 'by car'})`; }
     else if (l.type === 'booking_proposed') { row.kind = 'AI card'; row.text = `${p.kind} card${p.auto ? ' (added by the AI)' : ` (asked for by ${p.requested_by})`}: asks each person privately`; }
     else if (l.type === 'booking_answer') { row.kind = 'private answer'; row.private = true; row.text = p.none ? 'none of the options work' : `works: ${(p.ok || []).join(', ')}`; }
+    // the study's side of the screen (study.js): what appeared there and why, what people ticked, opened and asked for
+    else if (l.type === 'ui_item') { row.kind = 'side of the screen'; row.who = 'AI'; row.text = `${p.kind === 'part' ? `brought up ${p.field}` : p.kind === 'poll' ? `made a poll on ${p.field}${p.options ? ` (${p.options.map((o) => opt(p.field, o)).join(', ')})` : ''}` : `made a ${p.type || 'tool'}`} ${p.via === 'auto' ? '(on its own, from the chat)' : `(asked for by ${l.actor})`}`; }
+    else if (l.type === 'ui_request') { row.kind = 'asked the AI for something'; row.text = `${p.text}${p.handled === 'pointer' ? ' (pointed to the board)' : ''}`; }
+    else if (l.type === 'ui_event') { if (p.action !== 'open' && p.action !== 'bring_back') continue; row.kind = 'side of the screen'; row.text = p.action === 'open' ? `opened ${p.target}` : `brought back ${p.target}`; }
+    else if (l.type === 'availability') { row.kind = 'tap'; row.text = `${p.value === 'yes' ? 'ticked' : 'unticked'} ${opt(p.field, p.option)} for ${p.field}`; }
+    else if (l.type === 'study_round_started') { row.who = 'system'; row.kind = 'round started'; row.text = p.round === 0 ? 'practice' : `round ${p.round}: ${p.structure} (${p.variant})`; }
     else if (l.type === 'host_announcement') { row.kind = 'host note'; row.text = p.text; }
     else if (l.type === 'ai_paused_by_player') { row.kind = p.paused ? 'paused the AI' : 'resumed the AI'; row.text = ''; }
     else if (l.type === 'end_vote') { row.kind = p.value ? 'asked to end without a plan' : 'took back asking to end'; row.text = ''; }

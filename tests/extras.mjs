@@ -53,6 +53,8 @@ async function table(task, { phone = false } = {}) {
   await p.getByRole('button', { name: /^Keep (this|my own) limit$/ }).click();
   await p.getByRole('button', { name: 'I am ready' }).click();
   await p.getByLabel('Message').waitFor();
+  // on a laptop the right side follows the chat (Nov 26); the whole board is one tap away
+  if (await p.locator('.focus-rest').count()) { await p.locator('.focus-rest').click(); await p.waitForTimeout(400); }
   const B = p.locator('.pboard');
   // pick an option of one part of the plan on the board
   const pick = async (field, name) => {

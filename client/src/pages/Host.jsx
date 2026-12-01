@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Link, useParams } from 'react-router-dom';
-import { emit, getSocket, mmss, useCountdown, useSocketEvent } from '../lib.js';
+import { api, emit, getSocket, mmss, useCountdown, useSocketEvent } from '../lib.js';
 import TopBar from '../components/Brand.jsx';
 
 const STAGE_LABEL = { forming: 'filling', setup: 'briefing', chat: 'chatting', done: 'finished' };
@@ -82,6 +82,7 @@ export default function Host() {
           <p className="small muted" style={{ margin: 0 }}>The chat has no timer: a table finishes when everyone accepts its plan. "Start now" moves people who are alone or in pairs to another table first; anyone left plays with labeled AI players. {room && `Scenario: ${room.task === 'mixed' ? 'a different one for each table' : room.task}. AI: ${room.aiMode === 'compare' ? 'tables alternate listening and answer-only' : room.aiMode === 'ask' ? 'answer-only' : 'listening'}.`}</p>
         </section>
       </div>
+      <AiCheck code={code} />
       <h2 style={{ margin: '6px 0 0' }}>Tables</h2>
       {!list.length && <div className="card muted">No one has joined yet. Show the QR code; each person is seated at a table the moment they join.</div>}
       <div className="grid-tables">{list.map((t) => <TableCard key={t.id} t={t} code={code} act={act} />)}</div>
@@ -91,7 +92,7 @@ export default function Host() {
           <Link className="btn" to={`/analytics/${code}`}>Open analytics</Link>
         </div>
         <div className="label">Download data (CSV)</div>
-        <div className="row wrap-row export-links" style={{ gap: 14 }}>{['tables.csv', 'participants.csv', 'logs.csv', 'feedback.csv', 'sessions.csv', 'players.csv'].map((f) => <a key={f} href={exp(f)}>{f}</a>)}</div>
+        <div className="row wrap-row export-links" style={{ gap: 14 }}>{[...(list.some((t) => t.study) ? ['study-rounds.csv', 'study-final.csv'] : []), 'tables.csv', 'participants.csv', 'logs.csv', 'feedback.csv', 'sessions.csv', 'players.csv'].map((f) => <a key={f} href={exp(f)}>{f}</a>)}</div>
         <p className="small muted" style={{ margin: 0 }}>Codes only, no names or emails.</p>
       </section>
       {present && (
@@ -127,7 +128,7 @@ function TableCard({ t, code, act }) {
   const head = (
     <button className="table-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="grow" style={{ minWidth: 0 }}><strong>Table {t.number} · {t.task}</strong><br />
-        <span className="small muted">{t.study ? `Round ${t.study.round} of ${t.study.of}: ${t.study.structure}${t.stage === 'done' ? ` · ${t.study.surveyed} surveyed${t.study.round === t.study.of ? `, ${t.study.finals} compared` : ''}` : ''}` : t.mode === 'listen' ? 'Listening AI' : 'Answer-only AI'} · {t.stage === 'forming' ? `${t.humans} of ${t.target} here, ${t.ready} ready` : `${t.players.filter((p) => !p.isAI).length} ${t.players.filter((p) => !p.isAI).length === 1 ? 'person' : 'people'}`}{t.pendingQuestions.length ? ' · question waiting' : ''}</span></span>
+        <span className="small muted">{t.study ? `${t.study.round === 0 ? "Practice" : `Round ${t.study.round} of ${t.study.of}`}: ${t.study.structure}${t.stage === 'done' ? ` · ${t.study.surveyed} surveyed${t.study.round === t.study.of ? `, ${t.study.finals} compared` : ''}` : ''}` : t.mode === 'listen' ? 'Listening AI' : 'Answer-only AI'} · {t.stage === 'forming' ? `${t.humans} of ${t.target} here, ${t.ready} ready` : `${t.players.filter((p) => !p.isAI).length} ${t.players.filter((p) => !p.isAI).length === 1 ? 'person' : 'people'}`}{t.pendingQuestions.length ? ' · question waiting' : ''}</span></span>
       <span className={`chip ${t.pendingQuestions.length ? 'warn' : t.stage === 'forming' ? '' : 'ok'}`}>{t.deal ? 'plan locked' : t.stage === 'chat' && t.complete ? 'accepting' : STAGE_LABEL[t.stage]}{clock ? ` · ${clock}` : ''}</span>
     </button>
   );
@@ -161,5 +162,20 @@ function TableCard({ t, code, act }) {
         <button className="btn small dark">Send</button>
       </form>
     </div>
+  );
+}
+
+// Before class: one live call to the AI, so the host knows it answers before anyone joins.
+function AiCheck({ code }) {
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => { setBusy(true); try { setR(await api(`/api/preflight/${code}`)); } catch (e) { setR({ ok: false, note: e.message }); } setBusy(false); };
+  return (
+    <section className={`card ai-check ${r ? (r.ok ? 'ok' : 'bad') : ''}`}>
+      <div className="row between wrap-row" style={{ gap: 10 }}>
+        <div><strong>Check the AI</strong><div className="small muted">{r ? (r.ok ? `Working: ${r.model || r.ai} answered in ${(r.ms / 1000).toFixed(1)} s.` : `Not working: ${r.note || 'no answer'}. The app falls back to scripted lines.`) : 'Makes one small test call before people join.'}</div></div>
+        <button className="btn small ghost" disabled={busy} onClick={run}>{busy ? 'Checking...' : r ? 'Check again' : 'Run the check'}</button>
+      </div>
+    </section>
   );
 }
