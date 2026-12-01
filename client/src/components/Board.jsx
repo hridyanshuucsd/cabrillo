@@ -5,6 +5,7 @@ import { MapCard, RideCard, TableCard, BillCard, CinemaCard, PlatesCard } from '
 import { GenTool } from './GenTool.jsx';
 import { OpeningHours, Itinerary, Weather, Bring, Agreements, Ticket } from './Artifacts.jsx';
 import { Cost, Cars, Chores, Work, PrivatePick, Listings, Truck, Gifts, Roster, Agenda, Study, Shifts, Invite, Reminders } from './Extras.jsx';
+import { Places, asText } from './AnswerBlocks.jsx';
 
 // The plan board: one live view of the whole plan that everyone at the table can use. It sits beside the chat on a
 // wide screen and opens as a sheet on a phone. Each part of the plan gets the widget that fits it: an availability
@@ -439,9 +440,10 @@ export default function PlanBoard({ g, send, onAccept, onClose }) {
 
 // A compact copy of an answer block on the board.
 function MiniBlock({ b }) {
+  if (b.type === 'places') return <Places b={b} />;
   if (b.type === 'compare') return <div className="blk">{b.title && <div className="blk-title">{b.title}</div>}{b.items.map((x) => <div key={x.name} className="small"><strong>{x.name}</strong>: + {x.pros.join('; ')}{x.cons.length ? ` · − ${x.cons.join('; ')}` : ''}</div>)}</div>;
   if (b.type === 'table') return <div className="blk blk-scroll"><table><thead><tr>{b.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{b.rows.map((r, i) => <tr key={i}>{b.columns.map((_, j) => <td key={j}>{r[j] || ''}</td>)}</tr>)}</tbody></table></div>;
   if (b.type === 'links') return <div className="blk"><div className="blk-title">Sources</div>{b.items.map((x, i) => <div key={i}><a href={x.url} target="_blank" rel="noreferrer noopener">{x.title}</a></div>)}</div>;
-  if (b.items) return <div className="blk">{b.title && <div className="blk-title">{b.title}</div>}<ul>{b.items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>;
+  if (b.items) return <div className="blk">{b.title && <div className="blk-title">{b.title}</div>}<ul>{b.items.map((x, i) => <li key={i}>{asText(x)}</li>)}</ul></div>;
   return null;
 }

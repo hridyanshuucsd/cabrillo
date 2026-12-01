@@ -12,7 +12,7 @@ import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDate
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
 import { FACTS, ROLE, BILLS, firstPerson } from './facts.js';
 import { MAKE_RE, REMIX_RE, listIn as listInText, quickSpec, checkSpec, SPEC_SYSTEM, answer as toolAnswerOf, viewTool, editTool, carryAnswers } from './genui.js';
-import { STRUCTURES, ROUND_MINUTES, BRIEF_SECONDS, ROUND_ITEMS, FINAL_ITEMS, studyTask, PRACTICE_SECONDS } from './study.js';
+import { STRUCTURES, ROUND_MINUTES, BRIEF_SECONDS, ROUND_ITEMS, FINAL_ITEMS, studyTask, PRACTICE_SECONDS, ROUND_OPEN, FINAL_OPEN } from './study.js';
 import { readFlex, stance } from './flex.js';
 import { PICKUP, placeField, placeOf, placesOf, estimate, route, rideOptions, slotsFor, driver, driverStart, fieldKind, searchPlaces, HOMES, homeFrom, waysFor } from './places.js';
 
@@ -2890,7 +2890,7 @@ export class Table {
       study: this.study ? { round: this.study.round, of: this.study.of || 2, structure: { id: this.study.structure, name: this.study.structureDef.name, short: this.study.structureDef.short, blurb: this.study.structureDef.blurb, ui: this.ui(), style: this.study.structureDef.style },
         ui: this.ui(), variant: this.task.variant || null, minutes: ROUND_MINUTES, endsAt: this.stage === 'chat' ? this.stageEndsAt : null,
         surveyed: !!(me && this.surveys?.[`${me.pcode}:${this.study.round}`]), finalDone: !!(me && this.surveys?.[`${me.pcode}:0`]),
-        names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: `${STRUCTURES[id].name}, AI ${STRUCTURES[id].style === 'active' ? 'active' : 'quiet'}`, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,
+        names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: `${STRUCTURES[id].name}, AI ${STRUCTURES[id].style === 'active' ? 'active' : 'quiet'}`, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS, roundOpen: ROUND_OPEN, finalOpen: FINAL_OPEN,
         practice: this.study.round === 0 && me ? { said: me.msgs > 0, asked: (me.asks || 0) > 0, ticked: this.task.fields.some((f) => this.worksFor(me.pcode, f.id).length), made: this.tools.some((t) => t.by === me.pcode), signed: !!this.accepts[key] || !!this.deal } : null,
         next: this.nextTableId || null } : null,
       travel: this.stage === 'chat' || this.stage === 'done' ? this.travelView(me) : null,

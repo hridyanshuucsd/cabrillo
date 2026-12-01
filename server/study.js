@@ -138,15 +138,30 @@ export const FINAL_ITEMS = [
   ['aiAmount', 'In which did the AI speak up the right amount?'],
   ['others', 'In which was it easier to see what the others wanted?']
 ];
+// Open questions, all optional: what people say in their own words.
+export const ROUND_OPEN = [
+  ['change', 'One thing you would change about how the AI worked this round'],
+  ['helped', 'What on the screen or from the AI helped your group the most?'],
+  ['hindered', 'What got in the way, felt confusing or felt like too much?'],
+  ['aiFelt', 'How did the AI feel in the group: a helper, a teammate, a referee, in the way? Why?'],
+  ['moment', 'Describe one moment where the group got stuck or got unstuck.']
+];
+export const FINAL_OPEN = [
+  ['why', 'Why? What made the difference?'],
+  ['realLife', 'Would you use something like this with your own friends? For what, or why not?'],
+  ['limits', 'How did you decide whether to share your private limit, and how?'],
+  ['wish', 'If you could change one thing about the app or the AI, what would it be?'],
+  ['other', 'Anything else you want to tell me?']
+];
 export function checkRoundSurvey(body) {
   const out = {};
   for (const [k] of ROUND_ITEMS) { const n = Number(body?.[k]); if (!(n >= 1 && n <= 7)) return null; out[k] = Math.round(n); }
-  out.change = String(body?.change || '').slice(0, 1000);
+  for (const [k] of ROUND_OPEN) out[k] = String(body?.[k] || '').slice(0, 1500);
   return out;
 }
 export function checkFinalSurvey(body) {
   const ids = PAIR, out = {};
   for (const [k] of FINAL_ITEMS) { if (!ids.includes(body?.[k])) return null; out[k] = body[k]; }
-  out.why = String(body?.why || '').slice(0, 1500);
+  for (const [k] of FINAL_OPEN) out[k] = String(body?.[k] || '').slice(0, 1500);
   return out;
 }

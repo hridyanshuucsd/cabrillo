@@ -7,6 +7,9 @@ import MapView from './MapView.jsx';
 const CAMPUS = { lat: 32.8801, lng: -117.234, name: 'UC San Diego' };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
 // the kinds of blocks that make an answer a card worth keeping on the side of the screen
+// Anything the model wrote, as text: an item that came back as an object never reaches the page as one (React cannot
+// draw an object, and one bad item would blank the whole screen).
+export const asText = (x) => (x == null ? '' : typeof x === 'object' ? [x.name || x.title || x.label || x.q, x.price, x.detail || x.a].filter(Boolean).join(', ') || '' : String(x));
 export const CARD_KINDS = ['places', 'table', 'list', 'steps', 'compare'];
 export const cardBlocks = (m) => (m?.from === 'AI' && m.answer && !m.to ? (m.blocks || []).filter((b) => CARD_KINDS.includes(b.type)) : []);
 
@@ -89,13 +92,13 @@ export function Block({ b, g, send }) {
   return (
     <div className={`blk blk-${b.type}`} role="group" aria-label={b.title || b.type}>
       {b.title && <div className="blk-title">{b.title}</div>}
-      {b.type === 'list' && <ul>{b.items.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+      {b.type === 'list' && <ul>{b.items.map((x, i) => <li key={i}>{asText(x)}</li>)}</ul>}
       {b.type === 'links' && <ul className="links">{b.items.map((x, i) => <li key={i}><a href={x.url} target="_blank" rel="noreferrer noopener">{x.title}</a></li>)}</ul>}
-      {b.type === 'steps' && <ol>{b.items.map((x, i) => <li key={i}>{x}</li>)}</ol>}
+      {b.type === 'steps' && <ol>{b.items.map((x, i) => <li key={i}>{asText(x)}</li>)}</ol>}
       {b.type === 'table' && (
         <div className="blk-scroll"><table>
           <thead><tr>{b.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
-          <tbody>{b.rows.map((r, i) => <tr key={i}>{b.columns.map((_, j) => <td key={j}>{r[j] || ''}</td>)}</tr>)}</tbody>
+          <tbody>{b.rows.map((r, i) => <tr key={i}>{b.columns.map((_, j) => <td key={j}>{asText(r[j])}</td>)}</tr>)}</tbody>
         </table></div>
       )}
     </div>

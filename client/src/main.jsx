@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import Guard from './components/Guard.jsx';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import './styles.css';
 import { api, resetSocket } from './lib.js';
@@ -46,4 +47,4 @@ function Need({ children }) {
   return children;
 }
 
-createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);
+createRoot(document.getElementById('root')).render(<BrowserRouter><Guard page><App /></Guard></BrowserRouter>);

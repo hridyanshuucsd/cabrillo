@@ -2,12 +2,12 @@
 // final comparison. Built from what is stored (the survey table and the event logs), so it works after the session
 // is over. People appear only by their code at the table (P01...). The practice round is left out.
 import { q } from './db.js';
-import { studyTask, ROUND_ITEMS, FINAL_ITEMS } from './study.js';
+import { studyTask, ROUND_ITEMS, FINAL_ITEMS, ROUND_OPEN, FINAL_OPEN } from './study.js';
 
 export const STUDY_COLS = ['series', 'table', 'session_id', 'round', 'order', 'position', 'structure', 'ai_style', 'situation', 'humans', 'ai_players', 'pcode', 'limit_kind', 'limit_id',
-  ...ROUND_ITEMS.map(([k]) => k), 'change', 'signed', 'ended_how', 'seconds_to_sign', 'plan', 'plan_keeps_my_limit', 'limit_shared', 'limit_way',
+  ...ROUND_ITEMS.map(([k]) => k), ...ROUND_OPEN.map(([k]) => k), 'signed', 'ended_how', 'seconds_to_sign', 'plan', 'plan_keeps_my_limit', 'limit_shared', 'limit_way',
   'messages', 'questions_to_ai', 'ticks', 'most_options_marked', 'flexible_parts', 'clauses_opened', 'cards_by_ai', 'cards_asked_for', 'cards_by_me', 'requests_by_me'];
-export const FINAL_COLS = ['series', 'table', 'session_id', 'order', 'pcode', ...FINAL_ITEMS.map(([k]) => k), 'why'];
+export const FINAL_COLS = ['series', 'table', 'session_id', 'order', 'pcode', ...FINAL_ITEMS.map(([k]) => k), ...FINAL_OPEN.map(([k]) => k)];
 
 export async function studyExport(code) {
   const sessions = (await q('select id from sessions where room_code=$1 order by started_at', [code])).rows.map((r) => r.id);
@@ -40,7 +40,7 @@ export async function studyExport(code) {
       rounds.push({
         series: st.series, table, session_id: sid, round: st.round, order, position: st.round, structure: st.structure, ai_style: st.ai_style || null, situation: st.variant || task.variant, humans: st.people ?? null, ai_players: st.ai_players ?? null,
         pcode: seat.pcode, limit_kind: lim?.kind || null, limit_id: seat.limit,
-        ...Object.fromEntries(ROUND_ITEMS.map(([k]) => [k, sv[k] ?? null])), change: sv.change || null,
+        ...Object.fromEntries(ROUND_ITEMS.map(([k]) => [k, sv[k] ?? null])), ...Object.fromEntries(ROUND_OPEN.map(([k]) => [k, sv[k] || null])),
         signed: !!deal, ended_how: out.ended || (deal ? 'signed' : null), seconds_to_sign: deal ? Math.round((deal.t_ms - chatAt) / 1000) : null,
         plan: plan ? task.fields.map((f) => plan[f.id] || '').join('/') : null, plan_keeps_my_limit: plan && lim ? !lim.violates(plan) : null,
         limit_shared: !!shared, limit_way: shared ? (shared.via === 'ai' ? (shared.anonymous ? 'ai_anonymous' : 'ai_named') : 'self') : null,

@@ -4,6 +4,7 @@ import { api, emit, getSocket, msToClock, mmss, useCountdown, useSocketEvent } f
 import TopBar from '../components/Brand.jsx';
 import { PlanCard, InlineCard, IdeaCard } from '../components/Cards.jsx';
 import { MakeSheet } from '../components/GenTool.jsx';
+import Guard from '../components/Guard.jsx';
 import { Block, Compare, cardBlocks } from '../components/AnswerBlocks.jsx';
 import { FullBoard, MadePanel, PartCard, PracticeSteps, madeItems } from '../components/StudyBoard.jsx';
 import PlanBoard, { Options, PartWidget, CalendarLinks, FlexToggle } from '../components/Board.jsx';
@@ -363,9 +364,9 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={() => setSheet({ type: 'make' })} />
         </div>
       </div>
-      {wide && <aside className="board-col" aria-label="Plan board">{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} />
+      {wide && <aside className="board-col" aria-label="Plan board"><Guard resetKey={g.chat.length + (g.board?.changes || 0)}>{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} />
         : ui ? <MadePanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} />
-        : <FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} />}</aside>}
+        : <FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} />}</Guard></aside>}
 
       {sheet?.type === 'field' && <FieldSheet g={g} send={send} id={sheet.id} onClose={close} openBoard={openBoard} />}
       {sheet?.type === 'board' && <BoardSheet g={g} send={send} onClose={close} onAccept={onAccept} ui={ui} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} focusId={focusId} setFocusId={setFocusId} openPart={openPart} />}
@@ -433,9 +434,9 @@ function BoardSheet({ g, send, onClose, onAccept, ui, onMake, focusId, setFocusI
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet tall" role="dialog" aria-modal="true" aria-label="The plan so far" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grab" aria-hidden="true" />
-        <div className="sheet-body stack">{ui === 'board' ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} /></>
+        <div className="sheet-body stack"><Guard resetKey={g.chat.length}>{ui === 'board' ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} /></>
           : ui ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><MadePanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} onMake={onMake} /></>
-          : <PlanBoard g={g} send={send} onAccept={onAccept} onClose={onClose} />}</div>
+          : <PlanBoard g={g} send={send} onAccept={onAccept} onClose={onClose} />}</Guard></div>
       </div>
     </div>
   );
@@ -766,7 +767,7 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
                   {m.card === 'compare' && m.compare && <Compare c={m.compare} g={g} send={send} />}
                   {g.study && wide && cardBlocks(m).length
                     ? <button className="card-ref in-bubble" onClick={() => onFocus(m.id)}><span className="card-ref-k">{cardBlocks(m)[0].type === 'places' ? 'Places' : 'Card'}</span><span className="card-ref-v">{cardBlocks(m)[0].title || 'From the AI'}</span><span className="card-ref-go">On the right ›</span></button>
-                    : m.blocks?.map((b, k) => <Block key={k} b={b} g={g} send={send} />)}
+                    : m.blocks?.map((b, k) => <Guard key={k} resetKey={m.version || 1}><Block b={b} g={g} send={send} /></Guard>)}
                   {m.ref && <div className="bubble-actions"><button className="metoo" onClick={() => onFocus(m.ref)}>{g.chat.find((x) => x.id === m.ref)?.kind === 'gen' ? 'See the poll' : 'See the updated card'}</button></div>}
                   {m.actions === 'limit' && unshared && <ShareOptions sayMyself={sayMyself} share={share} />}
                   {m.kind === 'private' && m.answer && !g.deal && <div className="bubble-actions"><button className="metoo" onClick={followUp}>Ask a follow-up privately</button></div>}
@@ -938,7 +939,8 @@ function RoundSurvey({ g }) {
       <h2 style={{ margin: 0 }}>About this round</h2>
       <p className="small muted" style={{ margin: 0 }}>This round: {s.structure.name}. How did it go? Under a minute.</p>
       {s.items.map(([k, q]) => <Seven key={k} q={q} value={a[k]} onPick={(n) => setA({ ...a, [k]: n })} />)}
-      <label className="field small">One thing you would change about how the AI worked this round (optional)<textarea value={a.change} maxLength={1000} onChange={(e) => setA({ ...a, change: e.target.value })} /></label>
+      <div className="label">In your own words (all optional)</div>
+      {(s.roundOpen || [['change', 'One thing you would change about how the AI worked this round']]).map(([k, q]) => <label key={k} className="field small">{q}<textarea value={a[k] || ''} maxLength={1500} rows={2} onChange={(e) => setA({ ...a, [k]: e.target.value })} /></label>)}
       {err && <div className="error">{err}</div>}
       <button className="btn" disabled={!ready} onClick={async () => { try { await api('/api/study-survey', { sessionId: g.id, round: s.round, answers: a }); } catch (e) { setErr(e.message); } }}>Send</button>
     </section>
@@ -960,7 +962,8 @@ function FinalSurvey({ g }) {
           <div className="pick even">{ids.map((id) => <button key={id} role="radio" aria-checked={a[k] === id} className={a[k] === id ? 'on' : ''} onClick={() => setA({ ...a, [k]: id })}>{s.names[id].name.replace(/ AI$/, '')}</button>)}</div>
         </div>
       ))}
-      <label className="field small">Why? What made the difference? (optional)<textarea value={a.why} maxLength={1500} onChange={(e) => setA({ ...a, why: e.target.value })} /></label>
+      <div className="label">In your own words (all optional)</div>
+      {(s.finalOpen || [['why', 'Why? What made the difference?']]).map(([k, q]) => <label key={k} className="field small">{q}<textarea value={a[k] || ''} maxLength={1500} rows={2} onChange={(e) => setA({ ...a, [k]: e.target.value })} /></label>)}
       {err && <div className="error">{err}</div>}
       <button className="btn" disabled={!ready} onClick={async () => { try { await api('/api/study-survey', { sessionId: g.id, round: 0, answers: a }); } catch (e) { setErr(e.message); } }}>Send</button>
     </section>
@@ -990,9 +993,11 @@ function Feedback({ g }) {
       {scale('inCharge', 'The group, not the AI, was in charge of the plan.', 'Disagree', 'Agree')}
       <div className="stack" style={{ gap: 6 }}><span className="q">Would you use this again?</span>
         {pick('playAgain', [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']])}</div>
-      <label className="field small">Anything else? (optional)<textarea value={f.comment} maxLength={1000} onChange={(e) => setF({ ...f, comment: e.target.value })} /></label>
+      <label className="field small">What helped your group the most? (optional)<textarea value={f.liked || ''} maxLength={300} rows={2} onChange={(e) => setF({ ...f, liked: e.target.value })} /></label>
+      <label className="field small">What got in the way or felt confusing? (optional)<textarea value={f.confused || ''} maxLength={300} rows={2} onChange={(e) => setF({ ...f, confused: e.target.value })} /></label>
+      <label className="field small">Anything else? (optional)<textarea value={f.comment} maxLength={350} onChange={(e) => setF({ ...f, comment: e.target.value })} /></label>
       {error && <div className="error">{error}</div>}
-      <button className="btn" disabled={!done} onClick={async () => { try { await api('/api/feedback', { sessionId: g.id, ...f }); setSent(true); } catch (e) { setError(e.message); } }}>Send feedback</button>
+      <button className="btn" disabled={!done} onClick={async () => { try { await api('/api/feedback', { sessionId: g.id, ...f, comment: [f.liked && `Helped: ${f.liked}`, f.confused && `Got in the way: ${f.confused}`, f.comment && `Other: ${f.comment}`].filter(Boolean).join('\n') }); setSent(true); } catch (e) { setError(e.message); } }}>Send feedback</button>
       {g.surveyUrl && <a href={g.surveyUrl} target="_blank" rel="noreferrer" className="small">Open the full feedback survey</a>}
     </section>
   );

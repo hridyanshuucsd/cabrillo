@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GenTool } from './GenTool.jsx';
 import { AnswerCard, cardBlocks } from './AnswerBlocks.jsx';
+import Guard from './Guard.jsx';
 import { StudyPart, Faces, Signatures, PartPoll, ChipPart } from './StudyParts.jsx';
 import { InlineCard } from './Cards.jsx';
 import { Cost } from './Extras.jsx';
@@ -49,7 +50,7 @@ export function FullBoard({ g, send, onAccept, openPart }) {
       </header>
       {made.length > 0 && <>
         <div className="label">Made in this chat, newest first</div>
-        {made.map((m) => <div key={m.id} className="made-current" id={m.kind === 'gen' ? undefined : `made-${m.id}`}><ItemBody g={g} send={send} m={m} /></div>)}
+        {made.map((m) => <div key={m.id} className="made-current" id={m.kind === 'gen' ? undefined : `made-${m.id}`}><Guard resetKey={m.version || 1}><ItemBody g={g} send={send} m={m} /></Guard></div>)}
       </>}
       {g.panel.map((row, i) => {
         const on = open.has(row.id);
@@ -164,7 +165,7 @@ export function MadePanel({ g, send, onAccept, focusId, setFocusId, onMake }) {
       {!items.length && (ui === 'ask'
         ? <div className="made-empty"><p>Ask the AI for what you need, and it builds it here.</p><ul><li>@AI show the map</li><li>@AI make a poll for the rent</li><li>@AI show the rooms</li></ul>{onMake && <button className="btn small ghost" onClick={onMake}>Describe something to make</button>}</div>
         : <div className="made-empty"><p>As you talk, the AI brings up what you need here: the map when you talk about areas, the rent when you talk about money, a poll when you disagree.</p></div>)}
-      {current && <div className="made-current" key={current.id}><ItemBody g={g} send={send} m={current} /></div>}
+      {current && <div className="made-current" key={current.id}><Guard resetKey={current.version || 1}><ItemBody g={g} send={send} m={current} /></Guard></div>}
       {earlier.length > 0 && <>
         <div className="label">Earlier</div>
         {earlier.map((m) => { const l = itemLabel(g, m); return (
