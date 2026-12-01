@@ -973,7 +973,7 @@ function FinalSurvey({ g }) {
   const ready = s.finalItems.every(([k]) => a[k]);
   return (
     <section className="card stack">
-      <h2 style={{ margin: 0 }}>Comparing the three rounds</h2>
+      <h2 style={{ margin: 0 }}>Comparing the {ids.length === 2 ? 'two' : 'three'} rounds</h2>
       <p className="small muted" style={{ margin: 0 }}>{ids.map((id) => `Round ${s.names[id].round}: ${s.names[id].name}`).join(' · ')}</p>
       {s.finalItems.map(([k, q]) => (
         <div key={k} className="stack" style={{ gap: 6 }} role="radiogroup" aria-label={q}>

@@ -2670,7 +2670,7 @@ export class Table {
       cinema: this.cinemaView(me),
       plates: this.platesView(me),
       tools: this.tools.map((t) => viewTool(t, me?.pcode, (c) => (c === 'AI' ? 'the AI' : this.nameOf(this.byCode(c))))),
-      study: this.study ? { round: this.study.round, of: this.study.of || 3, structure: { id: this.study.structure, name: this.study.structureDef.name, short: this.study.structureDef.short, blurb: this.study.structureDef.blurb, ui: this.ui() },
+      study: this.study ? { round: this.study.round, of: this.study.of || 2, structure: { id: this.study.structure, name: this.study.structureDef.name, short: this.study.structureDef.short, blurb: this.study.structureDef.blurb, ui: this.ui() },
         ui: this.ui(), variant: this.task.variant || null, minutes: ROUND_MINUTES, endsAt: this.stage === 'chat' ? this.stageEndsAt : null,
         surveyed: !!(me && this.surveys?.[`${me.pcode}:${this.study.round}`]), finalDone: !!(me && this.surveys?.[`${me.pcode}:0`]),
         names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: STRUCTURES[id].name, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,

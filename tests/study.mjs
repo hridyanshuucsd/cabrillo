@@ -22,8 +22,9 @@ const emitted = [];
 const io = { to: (room) => ({ emit: (ev, data) => emitted.push({ room, ev, data }) }), sockets: { adapter: { rooms: { get: () => ({ size: 1 }) } } } };
 
 // ---------- the design ----------
-check('three versions, each first, second and third once across the three orders',
-  [0, 1, 2].every((i) => new Set(S.ORDERS.map((o) => o[i])).size === 3) && S.ORDERS.every((o) => new Set(o).size === 3));
+check('two versions, each first and second once across the two orders',
+  [0, 1].every((i) => new Set(S.ORDERS.map((o) => o[i])).size === 2) && S.ORDERS.every((o) => new Set(o).size === 2) && S.ORDERS.length === 2);
+check('two structures by default: the full board against made as you talk', S.PAIR.join() === 'board,auto' && S.ROUNDS_OF === 2);
 check('every version keeps the AI in the chat the same: listening, posting nothing on its own', Object.values(S.STRUCTURES).every((x) => x.mode === 'listen' && x.style === 'quiet'));
 const KINDS = ['money', 'sleep', 'timing', 'commute', 'checked'];
 for (let r = 1; r <= 3; r++) {
@@ -38,7 +39,7 @@ for (let r = 1; r <= 3; r++) {
 }
 check('the situation and the limits change each round', new Set([1, 2, 3].map((r) => S.studyTask(r).prompt + S.studyTask(r).limits.map((l) => l.text).join())).size === 3);
 check('a round survey needs every item from 1 to 7', S.checkRoundSurvey({ overwhelm: 3 }) === null && !!S.checkRoundSurvey(Object.fromEntries(S.ROUND_ITEMS.map(([k]) => [k, 5]))));
-check('the final survey names a version for every question', S.checkFinalSurvey({ prefer: 'board' }) === null && !!S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto']))));
+check('the final survey names one of the two versions for every question', S.checkFinalSurvey({ prefer: 'board' }) === null && !!S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto']))) && S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'ask']))) === null);
 
 // ---------- a study session ----------
 const lobby = new Lobby(io);
@@ -49,9 +50,9 @@ const ids = [{ key: 'u1', name: 'Maya' }, { key: 'u2', name: 'Dev' }, { key: 'u3
 for (const ident of ids) await lobby.seatInClass(room, ident, sock());
 let t = lobby.tables.get(lobby.playerTable.get('u1'));
 await until(() => t.stage === 'setup');
-check('a study table starts round 1 of 3 with the first version of its order', t.study.round === 1 && t.study.structure === t.study.order[0] && t.task.variant === 'next_year');
+check('a study table starts round 1 of 2 with the first version of its order', t.study.round === 1 && t.study.structure === t.study.order[0] && t.task.variant === 'next_year');
 const v1 = t.viewFor('u1');
-check('players see the round, the version and how it works', v1.study.round === 1 && v1.study.of === 3 && !!v1.study.structure.blurb && v1.study.ui === t.study.order[0]);
+check('players see the round, the version and how it works', v1.study.round === 1 && v1.study.of === 2 && !!v1.study.structure.blurb && v1.study.ui === t.study.order[0]);
 const persona = Object.fromEntries(t.humans().map((h) => [h.key, { pcode: h.pcode, name: h.name, home: t.homeOf(h).name, kind: t.limitOf(h).kind, facts: JSON.stringify(h.factPicks) }]));
 const series = t.study.series;
 const seen = {};
@@ -107,7 +108,7 @@ async function playRound(t, n) {
   check(`round ${n}: the round ends when time is up`, t.stage === 'done' && t.endReason === 'time');
 }
 await playRound(t, 1);
-for (let n = 2; n <= 3; n++) {
+for (let n = 2; n <= 2; n++) {
   const prev = t;
   for (const h of ids) {
     const answers = Object.fromEntries(S.ROUND_ITEMS.map(([k]) => [k, 4]));
@@ -127,17 +128,25 @@ for (let n = 2; n <= 3; n++) {
   await until(() => t.stage === 'setup');
   await playRound(t, n);
 }
-check('every version was used once', Object.keys(seen).length === 3);
-check('there is no round 4', (await lobby.nextRound(t)) === null);
+check('both versions were used once', Object.keys(seen).length === 2);
+check('there is no round 3', (await lobby.nextRound(t)) === null);
 t.surveyIn(t.player('u1'), 0, S.checkFinalSurvey(Object.fromEntries(S.FINAL_ITEMS.map(([k]) => [k, 'auto']))));
 check('the final comparison is recorded', t.viewFor('u1').study.finalDone);
 const rows = await q('select count(*)::int n from study_surveys where series=$1', [series]);
-check('survey rows are stored per person and round', rows.rows[0].n === 6, String(rows.rows[0].n));
+check('survey rows are stored per person and round', rows.rows[0].n === 3, String(rows.rows[0].n));
 await sleep(300);
 const ev = await q("select type, count(*)::int n from logs where type in ('ui_item','ui_event','ui_request') group by 1");
 const counts = Object.fromEntries(ev.rows.map((r) => [r.type, r.n]));
-check('what appeared beside the chat, what was asked for, and what people opened are all logged', counts.ui_item > 0 && counts.ui_request > 0 && counts.ui_event >= 3, JSON.stringify(counts));
+check('what appeared beside the chat, what was asked for, and what people opened are all logged', counts.ui_item > 0 && counts.ui_request > 0 && counts.ui_event >= 2, JSON.stringify(counts));
 
+// The third version, made when you ask, is not in the default pair (STUDY_PAIR=ask,auto would use it): check it on a table of its own.
+{
+  const { Table } = await import('../server/game.js');
+  const tx = new Table({ io, room: { code: 'ASK1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 9, study: { series: 'x', round: 1, of: 2, order: ['ask', 'auto'], structure: 'ask' } });
+  tx.connected = () => true; await tx.start();
+  await playRound(tx, 'ask');
+  check('made when you ask works on its own table too', seen.ask === 'ask');
+}
 for (const x of lobby.tables.values()) { clearInterval(x.tick); x.clearStageTimers?.(); }
 await sleep(100);
 const failed = results.filter((x) => !x).length;

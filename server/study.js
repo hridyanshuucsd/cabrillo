@@ -1,11 +1,11 @@
-// The three-round study session. Each person gets one persona (name, home, the facts about them) and plays three
+// The two-round study session. Each person gets one persona (name, home, the facts about them) and plays two
 // rounds with the same group on the same scenario: agreeing on an apartment and signing a 12-month lease together. The
 // situation changes each round (next year's lease, a landlord selling, the last year before graduating), and each
 // person gets a matched private limit each round: the same kind of limit (money, sleep, timing, commute, something
 // they checked), worded for the new round, so every round is equally hard for every person.
 //
 // What changes between rounds is how the interface beside the chat comes into being. The AI in the chat behaves the
-// same in all three: it reads the chat, keeps track of the plan, answers when someone writes @AI, and posts nothing
+// same in every round: it reads the chat, keeps track of the plan, answers when someone writes @AI, and posts nothing
 // else on its own.
 //   Full board         Everything is there from the start: one folded section per part of the plan (the map of
 //                      areas, the rooms, the rent, when the lease starts) and what it costs you.
@@ -14,10 +14,11 @@
 //   Made as you talk   The side starts empty. The AI reads the chat and builds what fits as the talk moves: a part of
 //                      the plan when people bring it up, a poll of the options people are split on, a tool when someone
 //                      says "let's vote". Asking still works.
-// The order rotates across tables (a Latin square), so each version comes first, second and third equally often, and
-// is paired with each round's details equally often.
-// Questions this answers: is it better to see everything at once, or to have the interface appear when needed? When it
-// appears, should people ask for it or should the AI bring it on its own?
+// Three versions exist; a session compares two of them (PAIR, below; by default the full board against made as you
+// talk). The order alternates across tables, so each comes first and second equally often, and each is paired with
+// each round's situation equally often.
+// The question by default: is it better to see everything at once, or to have the AI build the interface as it is
+// needed?
 import { SCENARIOS } from './scenarios.js';
 
 export const STRUCTURES = {
@@ -28,9 +29,14 @@ export const STRUCTURES = {
   auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'quiet',
     blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about areas, the rent when you talk about money, a poll when you disagree. You can still ask it for anything.' }
 };
-export const ORDERS = [['board', 'ask', 'auto'], ['ask', 'auto', 'board'], ['auto', 'board', 'ask']];
+// Two structures, back to back (Dec 1, on Steven's advice: two are easier to counterbalance and for people to keep
+// apart in the survey, and the session fits in about 30 minutes). Half the tables get A then B, half B then A.
+// STUDY_PAIR picks another pair, for example STUDY_PAIR=ask,auto.
+export const PAIR = (() => { const x = String(process.env.STUDY_PAIR || 'board,auto').split(',').map((y) => y.trim()).filter((y) => y in STRUCTURES); return x.length === 2 && x[0] !== x[1] ? x : ['board', 'auto']; })();
+export const ORDERS = [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]];
+export const ROUNDS_OF = 2;
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
-export const BRIEF_SECONDS = { first: 180, later: 90 };
+export const BRIEF_SECONDS = { first: 150, later: 75 };
 
 // ---------- the scenario, three ways ----------
 // A lease: the group must agree on one apartment and sign a 12-month lease together, with real money on the line. Each
@@ -91,10 +97,10 @@ export const ROUND_ITEMS = [
 ];
 export const FINAL_ITEMS = [
   ['prefer', 'Which would you want in a real group chat with your friends?'],
-  ['clear', 'Which was the easiest to understand?'],
-  ['fast', 'Which got your group to a plan the fastest?'],
-  ['control', 'In which did you feel most in control of the screen?'],
-  ['least', 'Which would you least want to use?']
+  ['clear', 'Which was easier to understand?'],
+  ['fast', 'Which got your group to a plan faster?'],
+  ['control', 'In which did you feel more in control of the screen?'],
+  ['others', 'In which was it easier to see what the others wanted?']
 ];
 export function checkRoundSurvey(body) {
   const out = {};
@@ -103,7 +109,7 @@ export function checkRoundSurvey(body) {
   return out;
 }
 export function checkFinalSurvey(body) {
-  const ids = Object.keys(STRUCTURES), out = {};
+  const ids = PAIR, out = {};
   for (const [k] of FINAL_ITEMS) { if (!ids.includes(body?.[k])) return null; out[k] = body[k]; }
   out.why = String(body?.why || '').slice(0, 1500);
   return out;
