@@ -317,9 +317,24 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
   };
   // Open the board (a sheet on a phone; already beside the chat on a wide screen) and bring one card or part into view.
   const openBoard = (target) => {
+    // cards made in a study round: bring that card back up (an older one too), on a laptop and in the phone's sheet
+    if (ui && ui !== 'board' && target) {
+      const tool = /^tool-(\d+)$/.exec(target), part = /^part-(.+)$/.exec(target);
+      const m = [...g.chat].reverse().find((x) => (tool && x.kind === 'gen' && x.toolId === Number(tool[1])) || (part && x.kind === 'part' && x.field === part[1]));
+      if (m) setFocusId(m.id);
+    }
     if (!wide) setSheet({ type: 'board' });
-    if (target) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), wide ? 0 : 300);
+    if (target) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), wide ? 50 : 350);
   };
+  // A card named in the chat ("On the right ›"): in the full-board round it is a section of the board or a tool below it.
+  const focusCard = (id) => {
+    if (ui !== 'board') return setFocusId(id);
+    const m = g.chat.find((x) => x.id === id);
+    if (!m) return;
+    if (m.kind === 'part') { setOpenPart({ field: m.field, n: Date.now() }); openBoard(`part-${m.field}`); }
+    else openBoard(m.kind === 'gen' ? `tool-${m.toolId}` : null);
+  };
+  const [openPart, setOpenPart] = useState(null);
   return (
     <div className={`app ${wide ? 'with-board' : ''}`}>
       <div className="chat-col">
@@ -338,7 +353,7 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
         {!online && <Offline />}
         {!keyboard && !wide && (!ui || ui === 'board') && <Board g={g} open={setSheet} openBoard={openBoard} wide={wide} showAll={ui === 'board'} />}
         {!keyboard && !wide && g.study?.practice && <div className="practice-wrap"><PracticeSteps g={g} /></div>}
-        <Messages wide={wide} onFocus={setFocusId} g={g} send={send} typers={typers} sayMyself={sayMyself} share={share} followUp={() => setAsk('private')} openLimit={() => setSheet({ type: 'limit' })} openField={(id) => setSheet({ type: 'field', id })} openBoard={openBoard} onAccept={onAccept} />
+        <Messages wide={wide} onFocus={focusCard} g={g} send={send} typers={typers} sayMyself={sayMyself} share={share} followUp={() => setAsk('private')} openLimit={() => setSheet({ type: 'limit' })} openField={(id) => setSheet({ type: 'field', id })} openBoard={openBoard} onAccept={onAccept} />
         {!keyboard && <Waiting g={g} openBoard={openBoard} />}
         <div className="dock">
           {toast && !wide && !sheet && <button className="board-toast" onClick={() => { setToast(null); openBoard(); }}><span className="grow">{toast}</span><span className="bt-open">Board</span></button>}
@@ -347,12 +362,12 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           <Composer g={g} send={send} draft={draft} ask={ask} setAsk={setAsk} onMake={() => setSheet({ type: 'make' })} />
         </div>
       </div>
-      {wide && <aside className="board-col" aria-label="Plan board">{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} />
+      {wide && <aside className="board-col" aria-label="Plan board">{ui === 'board' ? <FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} />
         : ui ? <MadePanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} />
         : <FocusPanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} />}</aside>}
 
       {sheet?.type === 'field' && <FieldSheet g={g} send={send} id={sheet.id} onClose={close} openBoard={openBoard} />}
-      {sheet?.type === 'board' && <BoardSheet g={g} send={send} onClose={close} onAccept={onAccept} ui={ui} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} />}
+      {sheet?.type === 'board' && <BoardSheet g={g} send={send} onClose={close} onAccept={onAccept} ui={ui} onMake={ui === 'ask' ? () => setSheet({ type: 'make' }) : null} focusId={focusId} setFocusId={setFocusId} openPart={openPart} />}
       {sheet?.type === 'limit' && <LimitSheet g={g} onClose={close} sayMyself={sayMyself} share={share} />}
       {sheet?.type === 'info' && <InfoSheet g={g} send={send} onClose={close} humans={humans} />}
       {sheet?.type === 'accept' && <AcceptSheet g={g} send={send} onClose={close} open={setSheet} />}
@@ -411,14 +426,14 @@ function FieldSheet({ g, send, id, onClose, openBoard }) {
   );
 }
 
-function BoardSheet({ g, send, onClose, onAccept, ui, onMake }) {
+function BoardSheet({ g, send, onClose, onAccept, ui, onMake, focusId, setFocusId, openPart }) {
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet tall" role="dialog" aria-modal="true" aria-label="The plan so far" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grab" aria-hidden="true" />
-        <div className="sheet-body stack">{ui === 'board' ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><FullBoard g={g} send={send} onAccept={onAccept} /></>
-          : ui ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><MadePanel g={g} send={send} onAccept={onAccept} focusId={null} setFocusId={() => {}} onMake={onMake} /></>
+        <div className="sheet-body stack">{ui === 'board' ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><FullBoard g={g} send={send} onAccept={onAccept} openPart={openPart} /></>
+          : ui ? <><div className="row between"><span /><button className="btn ghost small" onClick={onClose}>Close</button></div><MadePanel g={g} send={send} onAccept={onAccept} focusId={focusId} setFocusId={setFocusId} onMake={onMake} /></>
           : <PlanBoard g={g} send={send} onAccept={onAccept} onClose={onClose} />}</div>
       </div>
     </div>

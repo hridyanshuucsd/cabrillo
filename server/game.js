@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { taskById, fieldName, optionName, planComplete } from './tasks.js';
 import { applyMessage, buildPanel, findConflict, topicOf, topicIn, isQuestion, statesWish, detectOptions, sameMessage } from './listener.js';
 import { q, logEvent } from './db.js';
-import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec, suggestUi } from './ai.js';
+import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec, suggestUi, NEEDS_WEB_RE } from './ai.js';
 import { planWhen, clock, openAt, forecast, sky, buildItinerary, BRING, OUTDOOR, NO_TRIP } from './artifacts.js';
 import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDates, HACK_MILESTONES, TICKETS, ROOMS, roomSlots, LISTINGS, perPerson, TRUCKS, PER_MILE, truckQuote,
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
@@ -794,7 +794,7 @@ export class Table {
       last.refining = true; this.broadcast(); this.log(p.pcode, 'tool_remix_asked', { tool: last.id, request: text, fill: true });
       return this.refineTool(last, `${last.prompt}. ${text}`, last);
     }
-    if (!priv && this.study && this.uiRequest(p, text)) return;
+    if (!priv && this.study && !NEEDS_WEB_RE.test(text) && this.uiRequest(p, text)) return; // internet questions get a real answer
     if (!priv && MAKE_RE.test(text)) return this.makeTool(p, text, 'ask');
     if (!priv && IDEA_RE.test(text) && this.listening() && !this.mainHasIdeas()) return this.idea(p.key);
     if (!priv) this.noteMention(p, text);

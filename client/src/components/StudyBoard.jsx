@@ -22,8 +22,10 @@ function summaryOf(g, row) {
 const leadCodes = (row) => (row.leader ? row.options.find((o) => o.option === row.leader)?.codes || [] : []);
 
 // The lease, drafted: one clause per part, folded until you open it, and signature lines at the end.
-export function FullBoard({ g, send, onAccept }) {
+export function FullBoard({ g, send, onAccept, openPart }) {
   const [open, setOpen] = useState(() => new Set());
+  // a part named in the chat and tapped: open it
+  useEffect(() => { if (openPart?.field) setOpen((x) => new Set([...x, openPart.field])); }, [openPart?.n]);
   // "@AI show the rent" on the board round: the AI says where it is and opens that part for whoever asked
   const lastOpen = [...g.chat].reverse().find((m) => m.open && m.openFor === g.me.pcode);
   useEffect(() => { if (lastOpen) setOpen((x) => new Set([...x, lastOpen.open])); }, [lastOpen?.id]);
@@ -128,18 +130,23 @@ export function PartCard({ g, send, field, compact }) {
 
 export function ItemBody({ g, send, m }) {
   if (m.kind === 'part') return <PartCard g={g} send={send} field={m.field} />;
-  if (m.kind === 'gen') { const t = (g.tools || []).find((x) => x.id === m.toolId); return t ? (t.blocks[0]?.field ? <PartPoll g={g} send={send} t={t} /> : <GenTool t={t} g={g} send={send} />) : null; }
+  if (m.kind === 'gen') { const t = (g.tools || []).find((x) => x.id === m.toolId); return t ? (t.blocks[0]?.field ? <div id={`tool-${t.id}`}><PartPoll g={g} send={send} t={t} /></div> : <GenTool t={t} g={g} send={send} />) : null; }
   return <InlineCard m={m} g={g} send={send} openBoard={() => {}} target={null} offset={g.clockOffset} />;
 }
 
 export function MadePanel({ g, send, onAccept, focusId, setFocusId, onMake }) {
   const items = madeItems(g);
   const latest = items.at(-1);
-  const current = (focusId && items.find((m) => m.id === focusId)) || latest;
+  // a card picked by any of its chat messages (an older "Area" line finds the newest Area card)
+  const keyOf = (m) => (m.kind === 'part' ? `part:${m.field}` : m.kind === 'gen' ? `gen:${m.toolId}` : `${m.kind}:${m.id}`);
+  const picked = focusId ? g.chat.find((m) => m.id === focusId) : null;
+  const current = (picked && items.find((m) => keyOf(m) === keyOf(picked))) || latest;
   const earlier = items.filter((m) => m !== current).reverse();
   const ui = g.study?.ui;
-  const last = useRef(latest?.id);
-  useEffect(() => { if (latest && latest.id !== last.current) { last.current = latest.id; if (focusId) setFocusId(null); } }, [latest?.id]); // something new comes to the top
+  const last = useRef(latest?.id), pickedAt = useRef(0);
+  // something new comes to the top, unless the person just picked a card to look at (they keep it for 20 seconds)
+  useEffect(() => { if (latest && latest.id !== last.current) { last.current = latest.id; if (focusId && Date.now() - pickedAt.current > 20000) setFocusId(null); } }, [latest?.id]);
+  useEffect(() => { if (focusId) { pickedAt.current = Date.now(); setTimeout(() => document.querySelector('.made-current')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); } }, [focusId]);
   const pick = (m) => { setFocusId(m.id); send('game:ui', { action: 'bring_back', target: itemLabel(g, m).v }); };
   const set = g.panel.filter((f) => f.status === 'agreed').length;
   return (

@@ -193,10 +193,15 @@ check('what appeared beside the chat, what was asked for, and what people opened
 // With a model, "made as you talk" also asks the model what to build when the rules see nothing; and signing gets a warm word.
 {
   const { Table } = await import('../server/game.js');
-  const realFetch = globalThis.fetch;
+  const realFetch = globalThis.fetch; const searched = [];
   process.env.OPENAI_API_KEY = 'test'; process.env.AI_PLAYERS = 'scripted';
   globalThis.fetch = async (u, o) => {
     if (!String(u).includes('openai')) return realFetch(u, o);
+    if (String(u).includes('/responses')) { // web search
+      searched.push(JSON.parse(o.body).input);
+      const text = JSON.stringify({ text: 'Here are a few live listings near UTC.', blocks: [{ type: 'table', title: 'Listings', columns: ['Place', 'Rent', 'Beds'], rows: [['La Regencia', '$3,400', '2 bd'], ['Costa Verde Village', '$3,150', '2 bd']] }] });
+      return new Response(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text, annotations: [{ type: 'url_citation', url: 'https://www.zillow.com/la-jolla-san-diego-ca/rentals/', title: 'Zillow rentals' }] }] }] }), { status: 200 });
+    }
     const body = JSON.parse(o.body); const sys = body.messages[0].content;
     const out = /beside a group chat/.test(sys) ? { kind: 'tool', request: 'poll: pizza night or game night' } : { text: 'ok' };
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }] }), { status: 200 });
@@ -214,6 +219,11 @@ check('what appeared beside the chat, what was asked for, and what people opened
   tm.interject('Area: UTC or Pacific Beach?', 'conflict', { field: 'area' }, { poll: 'area' });
   const said = tm.chat.filter((m) => m.kind !== 'gen').at(-1);
   check('an active AI\'s question in the study becomes a card on the right, not a one-pick poll in the chat', !said.poll && /in the card/.test(said.text) && tm.tools.length === before + 1 && tm.tools.at(-1).spec.blocks[0].field === 'area' && tm.tools.at(-1).spec.blocks[0].multi === true, JSON.stringify(said));
+  // a question that needs the internet gets a web search, even when it names a part of the plan
+  const nTools = tm.tools.length;
+  await tm.ask('u2', '@AI show me live zillow listings for the area UTC');
+  const ans = tm.chat.filter((m) => m.from === 'AI' && m.answer).at(-1);
+  check('"@AI show me live Zillow listings" searches the web and answers with a table and the source link', searched.length === 1 && tm.tools.length === nTools && !!ans?.blocks?.some((b) => b.type === 'table') && ans.blocks.some((b) => b.type === 'links' && /zillow/.test(JSON.stringify(b))), JSON.stringify(ans));
   const ping = await (await import('../server/ai.js')).aiPing();
   check('the AI check reports the model answering', ping.ok && ping.ai === 'openai', JSON.stringify(ping));
   // everyone agrees on everything and signs

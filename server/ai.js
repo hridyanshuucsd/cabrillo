@@ -317,7 +317,7 @@ Rules:
 - You cannot see anyone's private limit unless it was shared in the chat. Never guess one.
 - The game's own prices, times and limits are invented: for those, use only the information given. Real-world facts about real places are fine.
 - Everyone at the table is a student at UC San Diego (La Jolla, San Diego, California). Unless they say otherwise, assume they mean places in and around San Diego. Never ask for their location.
-- When you have web search, use it for real-world and current information (places near campus, hours, prices, events, weather, reviews) and name real places. Without it, give your best general knowledge of San Diego and say that details such as hours and prices may have changed.
+- When you have web search, use it for real-world and current information (places near campus, hours, prices, events, weather, reviews, apartment listings on Zillow, Redfin, Apartments.com or Craigslist) and name real places. For listings, put them in a table block (columns such as Place, Rent, Beds and baths, Site), real ones only, and say that listings change daily; the source links appear under your answer. Without it, give your best general knowledge of San Diego and say that details such as hours and prices may have changed.
 - People appear as codes such as P01, and AI players by first name. When you mention a person, write the code exactly as given (for example P01); never invent a name.
 - Plain language. No emojis, no em dashes, no contractions. Keep "text" short: at most 2 sentences and 30 words. The chat moves fast; put any detail in blocks, which appear on the group's plan board.
 - Use earlier questions and answers in the chat for follow-ups ("what about the second one").
@@ -359,7 +359,9 @@ function scripted(question, ctx) {
 // Questions about the real world (places near campus, hours, prices, events, weather) are answered with OpenAI's
 // web search through the Responses API. Sources come back as links under the answer. Any failure falls back to the
 // ordinary answer, so a question always gets a reply.
-const LIVE_RE = /\b(near|nearby|close to (campus|ucsd|us)|around (here|campus|ucsd)|open (now|late|today|on)|opening hours|hours|closes|address|recommend|recommendations?|suggest some|reviews?|rated|rating|tickets?|menu|weather|forecast|today|tonight|tomorrow|this (weekend|week|friday|saturday|sunday)|events?|happening|availability|reservations?|deals?|discounts?|look ?up|search|google|real (places?|options?)|in san diego|what (are|is) (some|the best|good)|any good)\b/i;
+const LIVE_RE = /\b(near|nearby|close to (campus|ucsd|us)|around (here|campus|ucsd)|open (now|late|today|on)|opening hours|hours|closes|address|recommend|recommendations?|suggest some|reviews?|rated|rating|tickets?|menu|weather|forecast|today|tonight|tomorrow|this (weekend|week|friday|saturday|sunday)|events?|happening|availability|reservations?|deals?|discounts?|look ?up|search|google|real (places?|options?)|in san diego|what (are|is) (some|the best|good)|any good|zillow|redfin|craigslist|trulia|apartments\.com|listings?|for rent|on the market|available (units?|apartments?|places?)|internet|online|the web|websites?|links?|live|current(ly)?|latest|right now|news|actual|really cost|market rate|average rent)\b/i;
+// Questions that need the internet, even when they also name a part of the plan ("@AI show me live Zillow listings in UTC")
+export const NEEDS_WEB_RE = /\b(zillow|redfin|craigslist|trulia|apartments\.com|listings?|internet|online|the web|websites?|search|google|look ?up|live|real (places?|apartments?|listings?|prices?)|current(ly)?|latest|right now|news)\b/i;
 export const wantsSearch = (q) => process.env.AI_SEARCH !== 'off' && aiMode() === 'openai' && LIVE_RE.test(q);
 const SEARCH_MODELS = ['gpt-6.1-terra', 'gpt-6-astra', 'gpt-5.6-terra'];
 let searchModel = null;
