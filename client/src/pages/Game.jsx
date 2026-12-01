@@ -142,14 +142,14 @@ const AI_HELP = {
 
 // In a study round, how the side of the screen works (study.js).
 const SIDE_LINE = {
-  board: 'everything you need is on the board beside the chat from the start.',
-  ask: 'the side of the screen starts empty, and the AI builds what you ask for.',
-  auto: 'the side of the screen starts empty, and the AI brings up what you need as you talk.'
+  board: 'everything you need is on the plan board from the start (beside the chat on a laptop, behind the Plan board button on a phone).',
+  ask: 'there are no cards at the start, and the AI builds what you ask for.',
+  auto: 'there are no cards at the start, and the AI brings up what you need as you talk.'
 };
 const HOW_FIRST = {
   board: ['Talk it through, or tap.', 'Say what you want, or open a section of the board and tap your pick. Everything is already there.'],
   ask: ['Talk it through, and ask for what you need.', 'When you want the map, the rent or a poll, ask: write "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.'],
-  auto: ['Talk it through.', 'Cards are made on the spot beside the chat: ask for one ("@AI show the map", or tap +), or the AI makes one when it sees you need it. Tick what works for you in them.']
+  auto: ['Talk it through.', 'Cards are made on the spot: ask for one ("@AI show the map", or tap +), or the AI makes one when it sees you need it. Tick what works for you in them.']
 };
 
 // ---------- step 1: briefing ----------
@@ -860,7 +860,7 @@ function Composer({ g, send, draft, ask, setAsk, onMake }) {
         {onMake && <button type="button" className="make-btn" aria-label="Make a poll or other tool" title="Make a poll, ranking, sign-up and more" disabled={!!g.deal} onMouseDown={(e) => e.preventDefault()} onClick={onMake}>+</button>}
         <button type="button" className={`ai-toggle ${ask !== 'off' ? 'on' : ''}`} aria-pressed={ask !== 'off'} aria-label="Ask AI" onMouseDown={(e) => e.preventDefault()} onClick={() => setAsk(ask === 'off' ? lastKind.current : 'off')}>AI</button>
         <input ref={input} type="text" value={text} maxLength={300} aria-label="Message" enterKeyHint="send" autoComplete="off" autoCorrect="on" disabled={!!g.deal}
-          placeholder={ask === 'private' ? 'Ask the AI privately' : ask === 'group' ? 'Ask the AI in the group' : 'Message, or @AI to ask'}
+          placeholder={ask === 'private' ? 'Ask the AI privately' : ask === 'group' ? 'Ask the AI in the group' : (typeof window !== 'undefined' && window.innerWidth < 400 ? 'Message or @AI' : 'Message, or @AI to ask')}
           onChange={(e) => {
             setText(e.target.value); if (!e.target.value) setIsLimit(false);
             // nobody sees "typing" while you write a private question

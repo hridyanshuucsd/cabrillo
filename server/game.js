@@ -1470,11 +1470,13 @@ export class Table {
     this.discover([field], via === 'auto' ? 'chat' : 'question');
     return m;
   }
-  // A poll of only the options people are split on, tied to that part of the plan: a vote in it is a pick.
+  // A poll tied to one part of the plan: a vote in it is a pick. In the study it lists every option of the part, so
+  // people can tick an option nobody has named yet (often the one that fits everyone); elsewhere only the options
+  // people are split on.
   fieldPoll(field, by, via) {
     const f = this.task.fields.find((x) => x.id === field), row = this.panel().find((x) => x.id === field);
     if (!f || !row || this.stage !== 'chat' || this.deal) return null;
-    let ids = row.options.filter((o) => (o.who || []).length).map((o) => o.option);
+    let ids = this.study ? [] : row.options.filter((o) => (o.who || []).length).map((o) => o.option);
     if (ids.length < 2) ids = f.options.map((o) => o.id);
     const spec = checkSpec({ title: `${f.name}: which of these work for you?`, blocks: [{ type: 'choice', multi: true, label: `${f.name}: tick every one that works for you`, field: f.id, options: ids.map((id) => ({ id, label: optionName(this.task, f.id, id) })) }] });
     if (!spec) return null;
@@ -1540,7 +1542,7 @@ export class Table {
     if (u === 'board' && field && !listInText(text).length) {
       // it is already on the board: say where, and open that part for the person who asked
       this.log(p.pcode, 'ui_request', { ui: u, via, text, field, handled: 'pointer' });
-      this.aiSay(`${fieldName(this.task, field)} is on the board on the right. I opened it for you.`, 'ui_pointer', { field, question: text }, true, null, { answer: true, open: field, openFor: p.pcode });
+      this.aiSay(`${fieldName(this.task, field)} is on the plan board. I opened it for you.`, 'ui_pointer', { field, question: text }, true, null, { answer: true, open: field, openFor: p.pcode });
       return true;
     }
     this.log(p.pcode, 'ui_request', { ui: u, via, text, field, handled: field && !listInText(text).length ? (/\b(poll|vote)\b/i.test(text) ? 'poll' : 'part') : make ? 'tool' : 'none' });
@@ -2036,7 +2038,7 @@ export class Table {
           if (!f.personal && !this.autoPolled?.[field]) { (this.autoPolled = this.autoPolled || {})[field] = true; this.fieldPoll(field, null, 'auto'); }
           else if (!this.autoShown?.[field]) { (this.autoShown = this.autoShown || {})[field] = true; this.showPart(field, null, 'auto'); }
         };
-        text = `${text} Tick what works for you on the right.`;
+        text = `${text} Tick what works for you in the card.`; // a card on the right on a laptop, in the chat on a phone
       }
     }
     if (this.aiSay(text, type, payload, false, null, extra)) { this.interjections++; this.lastInterjectAt = Date.now(); card?.(); }

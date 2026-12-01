@@ -29,9 +29,9 @@ export const STRUCTURES = {
   board: { id: 'board', name: 'Full board', short: 'Full board', ui: 'board', mode: 'listen', style: 'quiet',
     blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Scroll, open any part and tick what works for you. The AI is quiet: it answers when you write @AI and posts nothing else on its own.' },
   ask: { id: 'ask', name: 'Made when you ask', short: 'When you ask', ui: 'ask', mode: 'listen', style: 'quiet',
-    blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.' },
+    blurb: 'This round there are no cards at the start. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.' },
   auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'active',
-    blurb: 'This round the side starts empty. Cards are made on the spot: when you ask for one, or when the AI sees you need one (the map when you talk about areas, a poll when you disagree). The AI is active: it also speaks up in the chat, asks about limits, and checks in with anyone who has not weighed in.' },
+    blurb: 'This round there are no cards at the start. Cards are made on the spot: when you ask for one, or when the AI sees you need one (the map when you talk about areas, a poll when you disagree). The AI is active: it also speaks up in the chat, asks about limits, and checks in with anyone who has not weighed in.' },
   // A two-minute warm-up before round 1, on something easy, so round 1 is not also people learning the app. It teaches
   // what both rounds share: the chat, asking the AI, ticking what works for you, making something, and signing.
   practice: { id: 'practice', name: 'Practice', short: 'Practice', ui: 'board', mode: 'listen', style: 'quiet', practice: true,

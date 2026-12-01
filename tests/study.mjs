@@ -92,7 +92,7 @@ async function playRound(t, n) {
     await t.ask('u1', '@AI show the map');
     t.say('u3', `when should the lease start? I like ${where[0].kw[0]}`);
     check(`round ${n} (full board): talking brings up nothing, because it is all on the board`, side(t).length === 0 && t.tools.length === 0, JSON.stringify(side(t)));
-    check(`round ${n} (full board): asking for a part points to it and opens it for the asker`, t.chat.some((m) => m.from === 'AI' && /board on the right/.test(m.text || '') && m.open === 'area' && m.openFor === 'P01'));
+    check(`round ${n} (full board): asking for a part points to it and opens it for the asker`, t.chat.some((m) => m.from === 'AI' && /on the plan board/.test(m.text || '') && m.open === 'area' && m.openFor === 'P01'));
     await t.ask('u2', '@AI make a poll: pizza night or game night for the housewarming');
     check(`round ${n} (full board): anything else can still be made on request`, t.tools.length === 1 && side(t).length === 1);
     // several options can work for one person: tap each; the pick becomes the one that works for the most people
@@ -124,7 +124,7 @@ async function playRound(t, n) {
     t.say('u2', `nah ${where[1].kw[0]} is better`); await gap();
     t.say('u3', 'hmm not sure'); await gap();
     const poll = t.tools.find((x) => x.spec.blocks[0].field === 'area');
-    check(`round ${n} (as you talk): when people are split, a poll of just those options`, !!poll && poll.spec.blocks[0].options.length === 2, JSON.stringify(t.tools.map((x) => x.spec)));
+    check(`round ${n} (as you talk): when people are split, a poll of every option of that part, so people can tick one nobody named`, !!poll && poll.spec.blocks[0].options.length === t.task.fields.find((f) => f.id === poll.spec.blocks[0].field).options.length, JSON.stringify(t.tools.map((x) => x.spec)));
     t.pick('u3', 'area', where[0].id);
     check(`round ${n} (as you talk): the poll shows each person's pick, however they made it`, (t.viewFor('u1').tools.find((x) => x.id === poll?.id)?.blocks[0].options.find((o) => o.id === where[0].id)?.count || 0) >= 2);
     t.say('u1', 'when should the lease start?'); t.say('u2', 'singles or shared rooms?');
@@ -213,7 +213,7 @@ check('what appeared beside the chat, what was asked for, and what people opened
   const before = tm.tools.length;
   tm.interject('Area: UTC or Pacific Beach?', 'conflict', { field: 'area' }, { poll: 'area' });
   const said = tm.chat.filter((m) => m.kind !== 'gen').at(-1);
-  check('an active AI\'s question in the study becomes a card on the right, not a one-pick poll in the chat', !said.poll && /on the right/.test(said.text) && tm.tools.length === before + 1 && tm.tools.at(-1).spec.blocks[0].field === 'area' && tm.tools.at(-1).spec.blocks[0].multi === true, JSON.stringify(said));
+  check('an active AI\'s question in the study becomes a card on the right, not a one-pick poll in the chat', !said.poll && /in the card/.test(said.text) && tm.tools.length === before + 1 && tm.tools.at(-1).spec.blocks[0].field === 'area' && tm.tools.at(-1).spec.blocks[0].multi === true, JSON.stringify(said));
   const ping = await (await import('../server/ai.js')).aiPing();
   check('the AI check reports the model answering', ping.ok && ping.ai === 'openai', JSON.stringify(ping));
   // everyone agrees on everything and signs
@@ -237,7 +237,7 @@ check('what appeared beside the chat, what was asked for, and what people opened
   const spoke = [];
   for (let i = 0; i < 5; i++) { rewind(); const n = ta.chat.length; ta.listen(); spoke.push(...ta.chat.slice(n).filter((m) => m.from === 'AI').map((m) => m.text)); }
   check('the active AI speaks up on its own, at most three times', ta.interjections >= 2 && ta.interjections <= 3, JSON.stringify(spoke));
-  check('...asking about limits, and turning a split into a card on the right', spoke.some((t) => /limits/i.test(t)) && spoke.some((t) => /on the right/.test(t)) && ta.tools.some((x) => x.spec.blocks[0].field), JSON.stringify(spoke));
+  check('...turning a split into a card people tick (on the right on a laptop, in the chat on a phone)', spoke.some((t) => /in the card/.test(t)) && ta.tools.some((x) => x.spec.blocks[0].field), JSON.stringify(spoke));
   check('...never as a one-pick poll inside the chat', !ta.chat.some((m) => m.poll));
   const tb = new Table({ io, room: { code: 'QUI1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 6, study: { series: 'a', round: 1, of: 2, order: ['board', 'auto'], structure: 'board' } });
   tb.connected = () => true; await tb.start();
