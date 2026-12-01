@@ -17,10 +17,10 @@ export function GenTool({ t, g, send, compact }) {
   const mineMade = t.by === g.me.name;
   const b0 = t.blocks[0];
   return (
-    <div className={`card-ai gentool ${compact ? 'compact' : ''} ${t.refining ? 'refining' : ''}`} id={compact ? undefined : `tool-${t.id}`} role="group" aria-label={compact ? `In the chat: ${t.title}` : t.title}>
+    <div className={`card-ai gentool ${compact ? 'compact' : ''} ${t.refining ? (t.streaming ? 'streaming' : 'refining') : ''}`} id={compact ? undefined : `tool-${t.id}`} role="group" aria-label={compact ? `In the chat: ${t.title}` : t.title}>
       <div className="card-ai-body">
         <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
-          <div className="grow"><strong className="ride-title">{t.title}</strong><div className="tiny muted">{t.refining ? 'The AI is fine-tuning this…' : b0.field ? `Made by ${t.by} · a vote here is your pick for the plan` : `Made by ${t.by}${t.closed ? ' · closed' : ''}`}</div></div>
+          <div className="grow"><strong className="ride-title">{t.title}</strong><div className="tiny muted">{t.refining ? (t.streaming ? 'The AI is writing this…' : 'The AI is fine-tuning this…') : b0.field ? `Made by ${t.by} · a vote here is your pick for the plan` : `Made by ${t.by}${t.closed ? ' · closed' : ''}`}</div></div>
           {!g.deal && !b0.field && <button className="linkbtn small" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Done' : 'Change'}</button>}
         </div>
         {menu && (
@@ -37,6 +37,7 @@ export function GenTool({ t, g, send, compact }) {
             <Block b={b} bi={i} g={g} locked={locked} answer={answer} edit={edit} refining={t.refining} />
           </div>
         ))}
+        {t.refining && t.streaming && <div className="gen-writing more" role="status"><span className="dot-live" aria-hidden="true" />Writing more…</div>}
       </div>
     </div>
   );
@@ -167,7 +168,7 @@ function Block({ b, bi, g, locked, answer, edit, refining }) {
       </div>
     );
   }
-  if (b.type === 'text') return <TextBlock b={b} bi={bi} locked={locked} answer={answer} />;
+  if (b.type === 'text') return <TextBlock b={b} bi={bi} locked={locked} answer={answer} refining={refining} />;
   if (b.type === 'split') {
     const inn = !!b.mine;
     return (
@@ -181,11 +182,11 @@ function Block({ b, bi, g, locked, answer, edit, refining }) {
   return null;
 }
 
-function TextBlock({ b, bi, locked, answer }) {
+function TextBlock({ b, bi, locked, answer, refining }) {
   const [v, setV] = useState('');
   return (
     <div className="gen-text">
-      {b.lines.length === 0 && <div className="small muted">Nothing yet.</div>}
+      {b.lines.length === 0 && (refining ? <div className="gen-writing" role="status"><span className="dot-live" aria-hidden="true" />The AI is writing this...</div> : <div className="small muted">Nothing yet.</div>)}
       <ul className="gen-lines">{b.lines.map((l, i) => <li key={i}><strong>{l.mine ? 'You' : l.name}:</strong> {l.text}</li>)}</ul>
       {!locked && <form className="gen-add" onSubmit={(e) => { e.preventDefault(); if (v.trim()) { answer(bi, v.trim()); setV(''); } }}>
         <input value={v} onChange={(e) => setV(e.target.value)} maxLength={140} placeholder={b.placeholder} aria-label={b.label} />

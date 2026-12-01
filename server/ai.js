@@ -15,7 +15,29 @@ const STYLES = [
   { limit: 'max_completion_tokens', room: 6 },
   { limit: 'max_tokens', room: 1 }
 ];
-const state = { model: null, style: {}, jsonMode: {}, calls: 0, failures: 0, coolUntil: 0 };
+// Fast calls (the tools drawn beside the chat) ask for no hidden reasoning at all, so the first words come back at once.
+// Models that do not take that setting fall back to the usual styles.
+const FAST_STYLES = [{ limit: 'max_completion_tokens', room: 2, effort: 'none' }, { limit: 'max_completion_tokens', room: 3, effort: 'minimal' }, ...STYLES];
+const state = { model: null, style: {}, fastStyle: {}, jsonMode: {}, noStream: {}, calls: 0, failures: 0, coolUntil: 0 };
+
+// Reads a server-sent event stream and hands each JSON data line to onData. Stops at [DONE].
+async function readEvents(r, onData) {
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const d = line.slice(5).trim();
+      if (d === '[DONE]') return;
+      try { onData(JSON.parse(d)); } catch { /* a keep-alive or a broken line */ }
+    }
+  }
+}
 
 // At most this many model calls run at once; the rest wait their turn. Low-priority calls (the "AI hears" line) are
 // skipped when others are waiting or just after a rate-limit answer, since the app has a rule-based line to show instead.
@@ -29,27 +51,39 @@ function takeSlot(low) {
 }
 function freeSlot() { const next = waiting.shift(); if (next) next(true); else active--; }
 
-async function openai(system, user, maxTokens, json, signal) {
+// onText, when given, streams the answer: it is called with all the text so far each time more arrives.
+async function openai(system, user, maxTokens, json, signal, { fast = false, onText = null } = {}) {
   const chain = process.env.AI_MODEL ? [process.env.AI_MODEL] : OPENAI_MODELS;
   const start = Math.max(0, chain.indexOf(state.model));
   let lastErr = '';
   for (const model of chain.slice(start)) {
-    let si = state.style[model] ?? 0;
+    const styles = fast ? FAST_STYLES : STYLES, remember = fast ? state.fastStyle : state.style;
+    let si = remember[model] ?? 0;
     let useJson = json && state.jsonMode[model] !== false;
+    let stream = !!onText && !state.noStream[model];
     let nextModel = false;
     for (let tries = 0; tries < 8; tries++) {
-      const st = STYLES[si];
+      const st = styles[si];
       const body = { model, [st.limit]: maxTokens * st.room, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
       if (st.effort) body.reasoning_effort = st.effort;
       if (useJson) body.response_format = { type: 'json_object' };
-      const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      if (stream) body.stream = true;
+      const r = await fetch(`${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`, {
         method: 'POST', signal, headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(body)
       });
       if (r.ok) {
-        const d = await r.json();
-        const text = d.choices?.[0]?.message?.content?.trim();
+        let text;
+        if (stream && /event-stream/.test(r.headers.get('content-type') || '')) {
+          let acc = '';
+          await readEvents(r, (j) => { const t = j.choices?.[0]?.delta?.content; if (t) { acc += t; onText(acc); } });
+          text = acc.trim();
+        } else {
+          const d = await r.json();
+          text = d.choices?.[0]?.message?.content?.trim();
+          if (text && onText) onText(text);
+        }
         if (!text) { lastErr = `${model}: empty answer`; nextModel = true; break; }
-        state.model = model; state.style[model] = si; if (json) state.jsonMode[model] = useJson;
+        state.model = model; remember[model] = si; if (json) state.jsonMode[model] = useJson;
         return { text, source: `openai:${model}` };
       }
       const errText = (await r.text()).slice(0, 300);
@@ -58,8 +92,9 @@ async function openai(system, user, maxTokens, json, signal) {
       if (r.status === 403 || r.status === 404) { nextModel = true; break; } // this key cannot use this model
       if (r.status !== 400) throw new Error(`OpenAI ${lastErr}`);            // bad key or an outage: other models will not help
       // 400: the model does not take one of the fields. Drop JSON mode if that is what it objects to, else try the next style.
+      if (stream && /stream/i.test(errText)) { stream = false; state.noStream[model] = true; continue; } // this key may not stream this model
       if (useJson && /response_format|json/i.test(errText)) { useJson = false; continue; }
-      if (si + 1 < STYLES.length) { si++; continue; }
+      if (si + 1 < styles.length) { si++; continue; }
       if (useJson) { useJson = false; si = 0; continue; }
       nextModel = true; break;
     }
@@ -68,28 +103,35 @@ async function openai(system, user, maxTokens, json, signal) {
   throw new Error(`OpenAI ${lastErr}`);
 }
 
-async function anthropic(system, user, maxTokens, signal) {
+async function anthropic(system, user, maxTokens, signal, { onText = null } = {}) {
   const model = process.env.AI_MODEL || 'claude-haiku-5-5';
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal, headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] })
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], ...(onText ? { stream: true } : {}) })
   });
   if (r.status === 429) state.coolUntil = Date.now() + 8000;
   if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const d = await r.json();
   state.model = model;
-  return { text: d.content?.map((c) => c.text || '').join('').trim(), source: `anthropic:${model}` };
+  if (onText && /event-stream/.test(r.headers.get('content-type') || '')) {
+    let acc = '';
+    await readEvents(r, (j) => { const t = j.type === 'content_block_delta' ? j.delta?.text : null; if (t) { acc += t; onText(acc); } });
+    return { text: acc.trim(), source: `anthropic:${model}` };
+  }
+  const d = await r.json();
+  const text = d.content?.map((c) => c.text || '').join('').trim();
+  if (text && onText) onText(text);
+  return { text, source: `anthropic:${model}` };
 }
 
 // One call to whichever provider has a key. Returns { text, source }, or null when there is no key or no free slot.
 // Throws when the provider fails; every caller catches that and falls back.
-async function chat(system, user, maxTokens, { json = false, timeoutMs = 12000, low = false } = {}) {
+async function chat(system, user, maxTokens, { json = false, timeoutMs = 12000, low = false, fast = false, onText = null } = {}) {
   if (aiMode() === 'scripted') return null;
   if (!(await takeSlot(low))) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   state.calls++;
-  const once = () => (aiMode() === 'anthropic' ? anthropic(system, user, maxTokens, controller.signal) : openai(system, user, maxTokens, json, controller.signal));
+  const once = () => (aiMode() === 'anthropic' ? anthropic(system, user, maxTokens, controller.signal, { onText }) : openai(system, user, maxTokens, json, controller.signal, { fast, onText }));
   try {
     try { return await once(); }
     catch (e) {
@@ -139,7 +181,7 @@ export async function suggestUi(ctx) {
 Already shown: ${ctx.shown || 'nothing yet'}
 Recent chat (newest last):
 ${ctx.recent}`;
-    const r = await chat(UI_PICK, user, 120, { json: true, timeoutMs: 5000, low: true });
+    const r = await chat(UI_PICK, user, 120, { json: true, timeoutMs: 5000, low: true, fast: true });
     if (!r?.text) return null;
     return jsonObjects(unfence(r.text)).find((o) => typeof o.value?.kind === 'string')?.value || null;
   } catch { return null; }
@@ -166,6 +208,41 @@ export function jsonObjects(text) {
   return out;
 }
 const unfence = (t) => String(t).replace(/```(?:json)?/gi, ' ').trim();
+
+// JSON that is still being written, read as far as it goes: open strings, lists and objects are closed, and a value
+// cut off in the middle is left out (a half-written option never shows). Returns null when nothing can be read yet.
+export function partialJson(text) {
+  const s = String(text), start = s.indexOf('{');
+  if (start < 0) return null;
+  const stack = [], cuts = [];
+  let inStr = false, esc = false, strStart = -1;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') { inStr = false; cuts.push({ at: i + 1, stack: stack.join('') }); }
+      continue;
+    }
+    if (c === '"') { inStr = true; strStart = i; }
+    else if (c === '{' || c === '[') stack.push(c === '{' ? '}' : ']');
+    else if (c === '}' || c === ']') { stack.pop(); cuts.push({ at: i + 1, stack: stack.join('') }); if (!stack.length) break; }
+    else if (/[0-9el]/.test(c) && /[,}\]\s]/.test(s[i + 1] || '')) cuts.push({ at: i + 1, stack: stack.join('') }); // end of a number, true, false or null
+  }
+  // a string still open: a title or label may show as far as it goes, but not an option
+  if (inStr) {
+    const before = s.slice(start, strStart).replace(/\s+$/, '');
+    if (before.endsWith(':')) cuts.push({ at: s.length, stack: stack.join(''), close: '"' });
+  }
+  for (let k = cuts.length - 1; k >= 0 && k >= cuts.length - 6; k--) {
+    const c = cuts[k];
+    let body = s.slice(start, c.at) + (c.close || '');
+    body = body.replace(/,\s*$/, '');
+    const closers = c.stack.split('').reverse().join('');
+    try { return JSON.parse(body + closers); } catch { /* try an earlier point */ }
+  }
+  return null;
+}
 
 // Keeps only well-formed blocks, with sizes capped, so the app never draws something broken.
 export function cleanBlocks(blocks, task) {
@@ -432,7 +509,10 @@ export function tidyLine(text) {
 // ctx: task, name, persona, settled, open, wants, limit, shared, fits, recent, said (own earlier lines), move.
 // A tool for the group chat (see genui.js): the model writes the spec; genui.js checks it. Short and fast: it replaces
 // a tool that is already on the screen, so it gives up after a few seconds.
-export async function genSpec(request, ctx, system) {
+// onPartial, when given, gets the spec as it is being written (see partialJson), at most every PARTIAL_MS, so options
+// appear on the screen one by one instead of all at the end.
+const PARTIAL_MS = 120;
+export async function genSpec(request, ctx, system, onPartial = null) {
   const user = `Plan: ${ctx.task}
 Parts of the plan and their options: ${ctx.fields}
 People: ${ctx.people}
@@ -440,7 +520,16 @@ Recent chat:
 ${ctx.recent || '(none)'}
 ${ctx.current ? `The tool to change:\n${ctx.current}\n` : ''}Request: ${request}`;
   try {
-    const r = await chat(system, user, 900, { json: true, timeoutMs: 20000 });
+    let last = 0, lastJson = '';
+    const onText = onPartial ? (acc) => {
+      if (Date.now() - last < PARTIAL_MS) return;
+      const v = partialJson(unfence(acc));
+      if (!v || !Array.isArray(v.blocks)) return;
+      const j = JSON.stringify(v); if (j === lastJson) return;
+      last = Date.now(); lastJson = j;
+      try { onPartial(v); } catch (e) { console.error('partial tool failed:', e.message); }
+    } : null;
+    const r = await chat(system, user, 900, { json: true, timeoutMs: 20000, fast: true, onText });
     if (!r) return null;
     return jsonObjects(unfence(r.text)).find((o) => Array.isArray(o.value?.blocks))?.value || null;
   } catch { return null; }

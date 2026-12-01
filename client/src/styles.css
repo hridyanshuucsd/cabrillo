@@ -1121,6 +1121,13 @@ table.tables tbody th .muted { white-space: nowrap; }
 .gentool.refining .card-ai-body { animation: genpulse 1.2s ease-in-out infinite; }
 @keyframes genpulse { 50% { opacity: .72; } }
 @media (prefers-reduced-motion: reduce) { .gentool.refining .card-ai-body { animation: none; } }
+/* a tool being written: each option slides in as the AI finishes it */
+@media (prefers-reduced-motion: no-preference) {
+  .gentool.streaming :is(.gen-opt, .dish-pick, .slot-row, .claim-row) { animation: opt-in .28s ease-out both; }
+  @keyframes opt-in { from { opacity: 0; transform: translateY(6px); } }
+  .gentool.streaming .gen-writing.more .dot-live { animation: blink 1s infinite; }
+}
+.gen-writing.more { padding: 4px 0 0; font-size: 12.5px; }
 .gentool .card-ai-body { gap: 8px; }
 .gen-menu { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: #f3f5f6; }
 .gen-block { display: flex; flex-direction: column; gap: 6px; }

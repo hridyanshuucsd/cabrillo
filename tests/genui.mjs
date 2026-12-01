@@ -163,8 +163,36 @@ async function table(n = 3) {
   t2.makeTool(t2.player('u1'), 'make a ranking of ideas', 'ask'); t2.tools[0].refining = false; t2.tools[0].spec.blocks[0].options = [];
   const filled = t2.fillEmptyTool([{ type: 'table', title: 'Ideas', columns: ['Idea', 'Your rank'], rows: ideas.slice(0, 5).map((x) => [x, '']) }, { type: 'list', items: ideas.slice(5) }], t2.player('u1'));
   check('an answer with a list fills an empty tool made just before', filled && t2.tools[0].spec.blocks[0].options.length === 10, JSON.stringify(t2.tools[0].spec));
+  // the model's answer streams: the card fills in option by option while it is still being written
+  const { partialJson } = await import('../server/ai.js');
+  const whole = JSON.stringify({ title: 'Hackathon ideas', blocks: [{ type: 'choice', label: 'Which ones should we build?', multi: true, options: ideas.slice(0, 6) }] });
+  check('half-written JSON reads as far as it goes, without a half-written option', JSON.stringify(partialJson(whole.slice(0, whole.indexOf('Accessible') + 4))?.blocks?.[0]?.options) === JSON.stringify(ideas.slice(0, 2)));
+  check('a title still being written shows as far as it goes', partialJson('{"title": "Hacka')?.title === 'Hacka');
+  check('nothing to read yet gives null', partialJson('Sure! ') === null);
+  const seen = [];
+  globalThis.fetch = async (u, o) => {
+    if (!String(u).includes('openai')) return realFetch(u, o);
+    const body = JSON.parse(o.body);
+    if (!/tiny interactive tool/.test(body.messages[0].content)) return new Response(JSON.stringify({ choices: [{ message: { content: '{"text":"ok"}' } }] }), { status: 200 });
+    check('a tool asks the model for a streamed answer with no hidden reasoning', body.stream === true && body.reasoning_effort === 'none', JSON.stringify({ stream: body.stream, effort: body.reasoning_effort }));
+    const pieces = whole.match(/.{1,12}/gs);
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({ async start(c) {
+      for (const p of pieces) { c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`)); await sleep(40); }
+      c.enqueue(enc.encode('data: [DONE]\n\n')); c.close();
+    } });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const t3 = await table();
+  await t3.ask('u1', '@AI make a poll of hackathon ideas we could build');
+  const tool3 = t3.tools[0];
+  const watch = setInterval(() => seen.push(tool3.spec.blocks[0].options?.length || 0), 30);
+  await until(() => !tool3.refining, 8000); clearInterval(watch);
+  const steps = [...new Set(seen)].filter((n) => n > 0);
+  check('options appear one by one while the model writes', steps.length >= 3 && steps.at(-1) === 6, JSON.stringify(steps));
+  check('the finished tool is the whole poll, and people can pick several', tool3.spec.title === 'Hackathon ideas' && tool3.spec.blocks[0].options.length === 6 && tool3.spec.blocks[0].multi === true && !tool3.streaming, JSON.stringify(tool3.spec));
   globalThis.fetch = realFetch; process.env.OPENAI_API_KEY = '';
-  for (const x of [t, t2]) { x.endReason = 'host'; x.enter('done'); }
+  for (const x of [t, t2, t3]) { x.endReason = 'host'; x.enter('done'); }
 }
 
 await sleep(200);

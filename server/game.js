@@ -1590,18 +1590,39 @@ export class Table {
     if (tool.refining) this.refineTool(tool, tool.prompt, null);
     return tool;
   }
+  // The model's version streams in: the card changes in place as each option is written (see partialJson in ai.js),
+  // so people see the tool fill up within a second or two instead of waiting for the whole answer.
   async refineTool(tool, request, current) {
     const t0 = Date.now();
     const empty = (x) => !x || x.blocks.some((b) => ['choice', 'rank', 'claim', 'tally', 'slots'].includes(b.type) && !(b.options || []).length);
-    let spec = checkSpec(await genSpec(request, this.toolCtx(current), SPEC_SYSTEM));
-    if (empty(spec)) spec = checkSpec(await genSpec(`${request}\n(Write the options yourself; the list must not be empty.)`, this.toolCtx(current), SPEC_SYSTEM)) || spec;
-    tool.refining = false;
+    const count = (x) => (x?.blocks || []).reduce((n, b) => n + (b.options || []).length + (['scale', 'text', 'split'].includes(b.type) ? 1 : 0), 0);
+    const base = { spec: tool.spec, answers: tool.answers }; // answers given before, kept for options that come back
+    let firstAt = null;
+    const onPartial = (raw) => {
+      if (tool.closed || this.stage !== 'chat' || this.deal) return;
+      const spec = checkSpec(raw, { partial: true });
+      if (!spec || !count(spec)) return;
+      // never swap a card that already has options for a thinner one; once streaming has started, every step shows
+      if (!tool.streaming && count(spec) < count(tool.spec)) return;
+      if (JSON.stringify(spec) === JSON.stringify(tool.spec)) return;
+      const keep = carryAnswers(base, spec), now = carryAnswers(tool, spec);
+      tool.answers = keep.map((a, i) => ({ ...a, ...(now[i] || {}) }));
+      tool.spec = spec; tool.version++; tool.streaming = true;
+      if (firstAt === null) firstAt = Date.now() - t0;
+      const m = this.chat.find((x) => x.kind === 'gen' && x.toolId === tool.id); if (m) m.text = spec.title;
+      this.broadcast();
+    };
+    let spec = checkSpec(await genSpec(request, this.toolCtx(current), SPEC_SYSTEM, onPartial));
+    if (empty(spec) && empty(tool.spec)) spec = checkSpec(await genSpec(`${request}\n(Write the options yourself; the list must not be empty.)`, this.toolCtx(current), SPEC_SYSTEM, onPartial)) || spec;
+    if (!spec && tool.streaming && !empty(tool.spec)) spec = tool.spec; // the stream got far enough
+    tool.refining = false; tool.streaming = false;
+    if (firstAt !== null) this.log('system', 'tool_streamed', { tool: tool.id, first_ms: firstAt });
     // still nothing to choose from: say so, instead of leaving an empty card
     if (empty(spec) && empty(tool.spec) && this.stage === 'chat') { this.log('system', 'tool_refine_failed', { tool: tool.id, ms: Date.now() - t0, empty: true }); this.aiSay('I could not fill that in just now. Ask me again, or add options to it yourselves.', 'tool_empty', { tool: tool.id }, true); this.broadcast(); return; }
     if (spec && this.stage === 'chat') {
-      const answered = tool.answers.some((a) => a && Object.keys(a).length);
-      tool.answers = answered ? carryAnswers(tool, spec) : [];
-      tool.spec = spec; tool.version++;
+      const answered = tool.answers.some((a) => a && Object.keys(a).length) || base.answers.some((a) => a && Object.keys(a).length);
+      if (answered) { const keep = carryAnswers(base, spec), now = carryAnswers(tool, spec); tool.answers = keep.map((a, i) => ({ ...a, ...(now[i] || {}) })); } else tool.answers = [];
+      if (JSON.stringify(spec) !== JSON.stringify(tool.spec)) { tool.spec = spec; tool.version++; } // the stream may have shown it already
       const m = this.chat.find((x) => x.kind === 'gen' && x.toolId === tool.id); if (m) m.text = spec.title;
       this.log('system', 'tool_refined', { tool: tool.id, spec, ms: Date.now() - t0, kept_answers: answered });
     } else this.log('system', 'tool_refine_failed', { tool: tool.id, ms: Date.now() - t0 });

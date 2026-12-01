@@ -127,6 +127,7 @@ try {
   // the plan now takes the option that breaks the shared limit: the AI speaks up. z agrees with one tap on "Me too".
   await z.getByRole('button', { name: `Me too: ${bad}` }).click();
   await x.getByText(`${zn} agreed with ${yn}: ${bad}.`).waitFor({ timeout: 5000 });
+  await z.getByRole('button', { name: `Me too: ${bad}` }).first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
   check('"Me too" under a message picks what that message asked for', !(await z.getByRole('button', { name: `Me too: ${bad}` }).count()));
   await y.getByText(/does not fit something shared without a name/).waitFor({ timeout: 5000 });
   check('the AI speaks up when the plan stops fitting a shared limit', true);

@@ -19,9 +19,10 @@ const cap = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').sli
 const clean = (s, n = 60) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 // ---------- a spec, checked: whatever writes it (the reader, a model, an edit), only these shapes get through ----------
-export function checkSpec(raw) {
+// partial: the spec is still being written (a model streaming it), so a ranking may show with one option so far.
+export function checkSpec(raw, { partial = false } = {}) {
   if (!raw || typeof raw !== 'object') return null;
-  const blocks = (Array.isArray(raw.blocks) ? raw.blocks : [raw]).slice(0, MAX_BLOCKS).map(checkBlock).filter(Boolean);
+  const blocks = (Array.isArray(raw.blocks) ? raw.blocks : [raw]).slice(0, MAX_BLOCKS).map((b) => checkBlock(b, partial)).filter(Boolean);
   if (!blocks.length) return null;
   return { title: clean(raw.title || blocks[0].label || 'Quick poll', 70), blocks };
 }
@@ -38,14 +39,15 @@ function opts(list) {
     return out;
   }).filter(Boolean).slice(0, MAX_OPTS);
 }
-function checkBlock(b) {
+function checkBlock(b, partial = false) {
   if (!b || !TYPES.includes(b.type)) return null;
   const label = clean(b.label || b.question || b.title, 90);
   const base = { type: b.type, label };
   if (['choice', 'rank', 'slots', 'claim', 'tally'].includes(b.type)) {
     const o = opts(b.options || b.items);
-    if (b.type === 'rank' && o.length < 2) return null;
-    return { ...base, options: o, ...(b.type === 'choice' ? { multi: !!b.multi, ...(b.field ? { field: clean(b.field, 24) } : {}) } : {}), ...(b.type === 'claim' ? { perItem: Math.max(1, Math.min(5, +b.perItem || 1)) } : {}) };
+    if (b.type === 'rank' && o.length < 2 && !partial) return null;
+    // a poll lets people pick several unless it says otherwise: flexible people can show it
+    return { ...base, options: o, ...(b.type === 'choice' ? { multi: b.multi !== false, ...(b.field ? { field: clean(b.field, 24) } : {}) } : {}), ...(b.type === 'claim' ? { perItem: Math.max(1, Math.min(5, +b.perItem || 1)) } : {}) };
   }
   if (b.type === 'scale') {
     let min = Number.isFinite(+b.min) ? +b.min : 0, max = Number.isFinite(+b.max) ? +b.max : 10;
@@ -118,7 +120,7 @@ export function quickSpec(prompt, task) {
 export const SPEC_SYSTEM = `You design a tiny interactive tool for a group chat of college students planning something together. Reply with JSON only:
 {"title": "...", "blocks": [ ... ]}  (1 to 3 blocks; usually 1)
 Block types:
-- {"type":"choice","label":"question","options":["A","B"],"multi":false}  a poll
+- {"type":"choice","label":"question","multi":true,"options":["A","B"]}  a poll (multi true lets people pick every option that works for them; false only when they must pick one)
 - {"type":"rank","label":"...","options":["A","B","C"]}  everyone orders the options
 - {"type":"slots","label":"...","options":["Fri 7 pm","Sat 2 pm"]}  yes, maybe or no for each time
 - {"type":"scale","label":"...","min":0,"max":60,"step":5,"prefix":"$","unit":"each"}  everyone sets a number
@@ -126,7 +128,7 @@ Block types:
 - {"type":"tally","label":"...","options":[{"label":"Large pizza","price":18}]}  everyone adds counts of each item
 - {"type":"text","label":"...","placeholder":"..."}  everyone adds a line
 - {"type":"split","label":"...","total":120,"item":"the cabin"}  people opt in, the cost splits evenly
-Pick what fits the request best. Use options the chat or plan mentions. When the request asks you to come up with things (ideas, suggestions, "a list of 10 ..."), write them yourself, specific and good, as many as asked (up to 10); never leave a poll, ranking or sign-up without options. If they want to rank things, use a rank block. Labels short and casual. No emojis. If the request edits an existing tool, return the whole changed tool and keep option wording the same where it did not change.`;
+Pick what fits the request best. Use options the chat or plan mentions. When the request asks you to come up with things (ideas, suggestions, "a list of 10 ..."), write them yourself, specific and good, as many as asked (up to 10); never leave a poll, ranking or sign-up without options. If they want to rank things, use a rank block. Write "title" first, then each block's type and label, then its options, so the tool can appear while you write. Labels short and casual. No emojis. If the request edits an existing tool, return the whole changed tool and keep option wording the same where it did not change.`;
 
 // ---------- answers, and what everyone sees ----------
 // state: { id, spec, by, at, refining, closed, answers: [ {pcode: value} per block ], version }
@@ -155,7 +157,7 @@ export function answer(tool, pcode, bi, value) {
   return false;
 }
 export function viewTool(tool, me, nameOf) {
-  const out = { id: tool.id, title: tool.spec.title, by: nameOf(tool.by), refining: !!tool.refining, closed: !!tool.closed, version: tool.version, prompt: tool.prompt, blocks: [] };
+  const out = { id: tool.id, title: tool.spec.title, by: nameOf(tool.by), refining: !!tool.refining, streaming: !!tool.streaming, closed: !!tool.closed, version: tool.version, prompt: tool.prompt, blocks: [] };
   tool.spec.blocks.forEach((b, bi) => {
     const A = tool.answers[bi] || {};
     const people = Object.keys(A);

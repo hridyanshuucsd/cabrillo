@@ -60,7 +60,9 @@ async function table(task, { phone = false } = {}) {
   const pick = async (field, name) => {
     const part = B.locator(`#part-${field}`);
     const place = part.locator(`button.place-pick[aria-label="${name}"]`);
+    const way = part.locator('button.way', { has: p.locator('.way-name', { hasText: new RegExp(`^${name}`) }) }); // travel drawn as ways to get there
     if (await place.count()) { if ((await place.getAttribute('aria-pressed')) !== 'true') await place.click(); }
+    else if (await way.count()) { if ((await way.first().getAttribute('aria-pressed')) !== 'true') await way.first().click(); }
     else { const o = part.locator('button.opt', { has: p.locator('.opt-name', { hasText: new RegExp(`^${name.replace(/[$()]/g, '\\$&')}$`) }) }).first(); if ((await o.getAttribute('aria-pressed')) !== 'true') await o.click(); }
     await p.waitForTimeout(250);
   };
