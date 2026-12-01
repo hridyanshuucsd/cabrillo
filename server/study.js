@@ -4,9 +4,13 @@
 // person gets a matched private limit each round: the same kind of limit (money, sleep, timing, commute, something
 // they checked), worded for the new round, so every round is equally hard for every person.
 //
-// What changes between rounds is how the interface beside the chat comes into being. The AI in the chat behaves the
-// same in every round: it reads the chat, keeps track of the plan, answers when someone writes @AI, and posts nothing
-// else on its own.
+// What changes between rounds is a package of two things: how the interface beside the chat comes into being, and how
+// much the AI speaks up in the chat (Dec 1: the full board goes with a Quiet AI, cards made on the spot go with an
+// Active one). In every round the AI reads the chat, keeps track of the plan and answers when someone writes @AI.
+//   Quiet   posts nothing else on its own.
+//   Active  also speaks up: asks about limits, points out when people are split, checks in on a part most people lean
+//           toward while someone has not weighed in, and says what is still open. What it raises appears as a card.
+// Because the two go together, the results compare the two packages, not the screen or the AI level alone.
 //   Full board         Everything is there from the start: one folded section per part of the plan (the map of
 //                      areas, the rooms, the rent, when the lease starts) and what it costs you.
 //   Made when asked    The side starts empty. When someone asks ("@AI show the map", "@AI make a poll for the
@@ -15,19 +19,19 @@
 //                      the plan when people bring it up, a poll of the options people are split on, a tool when someone
 //                      says "let's vote". Asking still works.
 // Three versions exist; a session compares two of them (PAIR, below; by default the full board against made as you
-// talk). The order alternates across tables, so each comes first and second equally often, and each is paired with
-// each round's situation equally often.
+// talk). The whole class plays the same round at the same time: every table gets the same order (Dec 1), and the
+// comparison is asked at the very end.
 // The question by default: is it better to see everything at once, or to have the AI build the interface as it is
 // needed?
 import { SCENARIOS } from './scenarios.js';
 
 export const STRUCTURES = {
   board: { id: 'board', name: 'Full board', short: 'Full board', ui: 'board', mode: 'listen', style: 'quiet',
-    blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Open any part and tick what works for you. You can still ask the AI anything, or ask it to make something.' },
+    blurb: 'This round everything is on the board from the start: the map of areas, the rooms, the rent, when the lease starts, and what it costs you. Scroll, open any part and tick what works for you. The AI is quiet: it answers when you write @AI and posts nothing else on its own.' },
   ask: { id: 'ask', name: 'Made when you ask', short: 'When you ask', ui: 'ask', mode: 'listen', style: 'quiet',
     blurb: 'This round the side starts empty. When you want something, ask the AI and it builds it on the spot, for example "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.' },
-  auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'quiet',
-    blurb: 'This round the side starts empty. The AI reads the chat and builds what you need as you talk: the map when you talk about areas, the rent when you talk about money, a poll when you disagree. You can still ask it for anything.' },
+  auto: { id: 'auto', name: 'Made as you talk', short: 'As you talk', ui: 'auto', mode: 'listen', style: 'active',
+    blurb: 'This round the side starts empty. Cards are made on the spot: when you ask for one, or when the AI sees you need one (the map when you talk about areas, a poll when you disagree). The AI is active: it also speaks up in the chat, asks about limits, and checks in with anyone who has not weighed in.' },
   // A two-minute warm-up before round 1, on something easy, so round 1 is not also people learning the app. It teaches
   // what both rounds share: the chat, asking the AI, ticking what works for you, making something, and signing.
   practice: { id: 'practice', name: 'Practice', short: 'Practice', ui: 'board', mode: 'listen', style: 'quiet', practice: true,
@@ -35,11 +39,12 @@ export const STRUCTURES = {
 };
 export const PRACTICE = process.env.STUDY_PRACTICE !== 'off';
 export const PRACTICE_SECONDS = { brief: 45, chat: 120 };
-// Two structures, back to back (Dec 1, on Steven's advice: two are easier to counterbalance and for people to keep
-// apart in the survey, and the session fits in about 30 minutes). Half the tables get A then B, half B then A.
-// STUDY_PAIR picks another pair, for example STUDY_PAIR=ask,auto.
+// Two structures, back to back (Dec 1, on Steven's advice: two are easier for people to keep apart in the survey, and
+// the session fits in about 30 minutes). Every table plays them in the same order, so the whole class is in the same
+// round at the same time. STUDY_PAIR picks another pair or order, for example STUDY_PAIR=auto,board.
+// STUDY_COUNTERBALANCE=on alternates the order by table instead.
 export const PAIR = (() => { const x = String(process.env.STUDY_PAIR || 'board,auto').split(',').map((y) => y.trim()).filter((y) => y in STRUCTURES && y !== 'practice'); return x.length === 2 && x[0] !== x[1] ? x : ['board', 'auto']; })();
-export const ORDERS = [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]];
+export const ORDERS = process.env.STUDY_COUNTERBALANCE === 'on' ? [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]] : [[PAIR[0], PAIR[1]]];
 export const ROUNDS_OF = 2;
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
 export const BRIEF_SECONDS = { first: 150, later: 75 };
@@ -121,6 +126,8 @@ export const ROUND_ITEMS = [
   ['effort', 'Getting to a plan took a lot of effort.'],
   // did people notice the difference? (a manipulation check)
   ['aiBuilt', 'In this round, the AI added things to the screen on its own.'],
+  ['aiSpoke', 'In this round, the AI spoke up in the chat on its own.'],
+  ['aiInTheWay', 'The AI got in the way of our conversation.'],
   // the social side
   ['others', 'I could tell what the others in the group wanted.']
 ];
@@ -129,6 +136,7 @@ export const FINAL_ITEMS = [
   ['clear', 'Which was easier to understand?'],
   ['fast', 'Which got your group to a plan faster?'],
   ['control', 'In which did you feel more in control of the screen?'],
+  ['aiAmount', 'In which did the AI speak up the right amount?'],
   ['others', 'In which was it easier to see what the others wanted?']
 ];
 export function checkRoundSurvey(body) {

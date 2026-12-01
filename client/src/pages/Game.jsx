@@ -149,7 +149,7 @@ const SIDE_LINE = {
 const HOW_FIRST = {
   board: ['Talk it through, or tap.', 'Say what you want, or open a section of the board and tap your pick. Everything is already there.'],
   ask: ['Talk it through, and ask for what you need.', 'When you want the map, the rent or a poll, ask: write "@AI show the map", "@AI make a poll for the rent", or tap + and describe it.'],
-  auto: ['Talk it through.', 'As you talk, the AI brings up the map, the rooms, the rent and polls beside the chat. Tap in them to pick. You can also ask it for anything.']
+  auto: ['Talk it through.', 'Cards are made on the spot beside the chat: ask for one ("@AI show the map", or tap +), or the AI makes one when it sees you need it. Tick what works for you in them.']
 };
 
 // ---------- step 1: briefing ----------
@@ -180,7 +180,7 @@ function Briefing({ g, send, left }) {
   const howStep = 2;
   const structureCard = g.study && (
     <section className="structure-card" aria-label="How the AI works this round">
-      <span className="label">This round: {g.study.structure.name}</span>
+      <span className="label">This round: {g.study.structure.name}{g.study.round > 0 ? `, AI ${g.study.structure.style === 'active' ? 'active' : 'quiet'}` : ''}</span>
       <span>{g.study.structure.blurb}</span>
       {g.study.round > 1 && <span className="small muted">Same you, same group, same kind of plan. New details, and a new private limit of the same kind as before.</span>}
     </section>
@@ -269,7 +269,7 @@ function Briefing({ g, send, left }) {
         <section className="card stack how">
           <div className="how-row"><span className="how-n">1</span>{ui ? <span><strong>{HOW_FIRST[ui][0]}</strong> {HOW_FIRST[ui][1]}</span> : <span><strong>Talk it through, or tap.</strong> Say what you want, or tap a part of the plan above the chat. Fine with more than one option? Say so ("Friday or Saturday works", "I am flexible"), or mark them on the board.</span>}</div>
           <div className="how-row"><span className="how-n">2</span><span><strong>Your limit is yours to share.</strong> Tap "Your private limit" at any time. You can say it yourself, or ask the AI to pass it on with your name or without it.</span></div>
-          <div className="how-row"><span className="how-n ai">AI</span><span>{g.study ? 'In the chat the AI keeps track of the plan and answers when you write @AI. It does not post anything else on its own.' : `${AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.`}</span></div>
+          <div className="how-row"><span className="how-n ai">AI</span><span>{g.study ? (g.study.structure.style === 'active' ? 'This round the AI is active. It keeps track of the plan and answers when you write @AI, and it also speaks up: it asks about limits, points out when you are split, and checks in with anyone who has not weighed in.' : 'This round the AI is quiet. It keeps track of the plan and answers when you write @AI. It does not post anything else on its own.') : `${AI_HELP[g.mode]} Ask it anything with the AI button: in the group, or privately so only you see the answer.`}</span></div>
           {g.study
             ? <div className="how-row"><span className="how-n">3</span><span><strong>About {g.study.minutes || 10} minutes.</strong> The plan locks when everyone taps Accept, or the round ends when time runs out. A short survey follows.</span></div>
             : <div className="how-row"><span className="how-n">3</span><span><strong>No timer.</strong> The plan is what most of the table wants. It locks when everyone taps Accept.</span></div>}
@@ -327,7 +327,7 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
           <div className="appbar-main">
             <div className="appbar-text">
               <div className="appbar-title">{g.task.short}</div>
-              <div className="appbar-sub">{g.study ? (g.study.round === 0 ? 'Practice round' : `${roundLabel(g.study)} · ${g.study.structure.name}`) : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
+              <div className="appbar-sub">{g.study ? (g.study.round === 0 ? 'Practice round' : `${roundLabel(g.study)} · ${g.study.structure.name}, AI ${g.study.structure.style === 'active' ? 'active' : 'quiet'}`) : `${g.kind === 'class' ? `Table ${g.number} · ` : ''}${g.players.length} at the table`}</div>
             </div>
             {g.study?.endsAt && <RoundClock endsAt={g.study.endsAt} serverNow={g.serverNow} />}
             {!wide && <button className="btn small" onClick={() => openBoard()}>{ui && ui !== 'board' ? `Cards${made ? ` (${made})` : ''}` : 'Plan board'}</button>}

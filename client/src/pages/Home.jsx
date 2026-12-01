@@ -76,7 +76,7 @@ export default function Home() {
         <p className="small muted">Everyone opens one link or scans a QR code. Each person is seated at a table the moment they join, each table gets its own scenario, and a table starts when it is full. You can watch every table and speak for the AI.</p>
         {showHost ? (
           <div className="stack">
-            {mode === 'study' ? <div className="small muted">Scenario: signing a lease together, in a new situation each round. Every table gets the same two rounds, in an order that alternates by table.</div> : <label className="field">Scenario
+            {mode === 'study' ? <div className="small muted">Scenario: signing a lease together, in a new situation each round. Every table plays the same two rounds in the same order: the full board with a quiet AI, then cards made on the spot with an active AI. The comparison comes at the end.</div> : <label className="field">Scenario
               <select value={classTask} onChange={(e) => setClassTask(e.target.value)}>
                 <option value="mixed">A different one for each table</option>
                 {tasks.map((t) => <option key={t.id} value={t.id}>All tables: {t.short || t.title}</option>)}

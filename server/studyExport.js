@@ -4,7 +4,7 @@
 import { q } from './db.js';
 import { studyTask, ROUND_ITEMS, FINAL_ITEMS } from './study.js';
 
-export const STUDY_COLS = ['series', 'table', 'session_id', 'round', 'order', 'position', 'structure', 'situation', 'humans', 'ai_players', 'pcode', 'limit_kind', 'limit_id',
+export const STUDY_COLS = ['series', 'table', 'session_id', 'round', 'order', 'position', 'structure', 'ai_style', 'situation', 'humans', 'ai_players', 'pcode', 'limit_kind', 'limit_id',
   ...ROUND_ITEMS.map(([k]) => k), 'change', 'signed', 'ended_how', 'seconds_to_sign', 'plan', 'plan_keeps_my_limit', 'limit_shared', 'limit_way',
   'messages', 'questions_to_ai', 'ticks', 'most_options_marked', 'flexible_parts', 'clauses_opened', 'cards_by_ai', 'cards_asked_for', 'cards_by_me', 'requests_by_me'];
 export const FINAL_COLS = ['series', 'table', 'session_id', 'order', 'pcode', ...FINAL_ITEMS.map(([k]) => k), 'why'];
@@ -38,7 +38,7 @@ export async function studyExport(code) {
       for (const a of mine('availability')) { const m = (marks[a.payload.field] = marks[a.payload.field] || {}); if (a.payload.value === 'yes') m[a.payload.option] = 1; else delete m[a.payload.option]; }
       const sv = surveys.find((x) => x.session_id === sid && x.pcode === seat.pcode && x.round === st.round)?.answers || {};
       rounds.push({
-        series: st.series, table, session_id: sid, round: st.round, order, position: st.round, structure: st.structure, situation: st.variant || task.variant, humans: st.people ?? null, ai_players: st.ai_players ?? null,
+        series: st.series, table, session_id: sid, round: st.round, order, position: st.round, structure: st.structure, ai_style: st.ai_style || null, situation: st.variant || task.variant, humans: st.people ?? null, ai_players: st.ai_players ?? null,
         pcode: seat.pcode, limit_kind: lim?.kind || null, limit_id: seat.limit,
         ...Object.fromEntries(ROUND_ITEMS.map(([k]) => [k, sv[k] ?? null])), change: sv.change || null,
         signed: !!deal, ended_how: out.ended || (deal ? 'signed' : null), seconds_to_sign: deal ? Math.round((deal.t_ms - chatAt) / 1000) : null,

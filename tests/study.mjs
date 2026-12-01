@@ -22,10 +22,10 @@ const emitted = [];
 const io = { to: (room) => ({ emit: (ev, data) => emitted.push({ room, ev, data }) }), sockets: { adapter: { rooms: { get: () => ({ size: 1 }) } } } };
 
 // ---------- the design ----------
-check('two versions, each first and second once across the two orders',
-  [0, 1].every((i) => new Set(S.ORDERS.map((o) => o[i])).size === 2) && S.ORDERS.every((o) => new Set(o).size === 2) && S.ORDERS.length === 2);
+check('the whole class plays the same order: the full board first, then made as you talk',
+  S.ORDERS.length === 1 && S.ORDERS[0].join() === 'board,auto');
 check('two structures by default: the full board against made as you talk', S.PAIR.join() === 'board,auto' && S.ROUNDS_OF === 2);
-check('every version keeps the AI in the chat the same: listening, posting nothing on its own', Object.values(S.STRUCTURES).every((x) => x.mode === 'listen' && x.style === 'quiet'));
+check('the full board goes with a quiet AI, cards made on the spot with an active one', S.STRUCTURES.board.style === 'quiet' && S.STRUCTURES.auto.style === 'active' && S.STRUCTURES.practice.style === 'quiet' && Object.values(S.STRUCTURES).every((x) => x.mode === 'listen'));
 const KINDS = ['money', 'sleep', 'timing', 'commute', 'checked'];
 for (let r = 1; r <= 3; r++) {
   const task = S.studyTask(r);
@@ -208,6 +208,12 @@ check('what appeared beside the chat, what was asked for, and what people opened
   tm.say('u1', 'we should celebrate after we move in');
   await until(() => tm.tools.length > 0, 3000);
   check('with a model, "made as you talk" builds what the rules miss', tm.tools.length === 1 && tm.tools[0].by === 'AI' && tm.tools[0].spec.blocks[0].options.length === 2, JSON.stringify(tm.tools.map((x) => x.spec)));
+  check('made as you talk: the AI is active this round', tm.style === 'active');
+  // what the active AI raises shows as a card on the right (tick several), and the chat line points to it
+  const before = tm.tools.length;
+  tm.interject('Area: UTC or Pacific Beach?', 'conflict', { field: 'area' }, { poll: 'area' });
+  const said = tm.chat.filter((m) => m.kind !== 'gen').at(-1);
+  check('an active AI\'s question in the study becomes a card on the right, not a one-pick poll in the chat', !said.poll && /on the right/.test(said.text) && tm.tools.length === before + 1 && tm.tools.at(-1).spec.blocks[0].field === 'area' && tm.tools.at(-1).spec.blocks[0].multi === true, JSON.stringify(said));
   const ping = await (await import('../server/ai.js')).aiPing();
   check('the AI check reports the model answering', ping.ok && ping.ai === 'openai', JSON.stringify(ping));
   // everyone agrees on everything and signs
@@ -218,6 +224,29 @@ check('what appeared beside the chat, what was asked for, and what people opened
   check('signing gets a warm word from the AI', tm.chat.some((m) => m.from === 'AI' && /^Signed! Nice work, everyone/.test(m.text || '')), JSON.stringify(tm.chat.slice(-3).map((m) => m.text)));
   globalThis.fetch = realFetch; process.env.OPENAI_API_KEY = ''; delete process.env.AI_PLAYERS;
   tm.endReason = 'host'; tm.enter('done');
+}
+{
+  // the active AI in a study round speaks up on its own, a few times at most, and what it raises lands on the right
+  const { Table } = await import('../server/game.js');
+  const ta = new Table({ io, room: { code: 'ACT1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 7, study: { series: 'a', round: 2, of: 2, order: ['board', 'auto'], structure: 'auto' } });
+  ta.connected = () => true; await ta.start();
+  for (const h of ids) ta.ready(h.key);
+  await until(() => ta.stage === 'chat');
+  ta.say('u1', 'i want UTC'); ta.say('u2', 'pacific beach for sure'); ta.say('u3', 'hmm');
+  const rewind = () => { ta.stageStartedAt -= 200000; ta.lastInterjectAt = 0; ta.lastAiSayAt = 0; };
+  const spoke = [];
+  for (let i = 0; i < 5; i++) { rewind(); const n = ta.chat.length; ta.listen(); spoke.push(...ta.chat.slice(n).filter((m) => m.from === 'AI').map((m) => m.text)); }
+  check('the active AI speaks up on its own, at most three times', ta.interjections >= 2 && ta.interjections <= 3, JSON.stringify(spoke));
+  check('...asking about limits, and turning a split into a card on the right', spoke.some((t) => /limits/i.test(t)) && spoke.some((t) => /on the right/.test(t)) && ta.tools.some((x) => x.spec.blocks[0].field), JSON.stringify(spoke));
+  check('...never as a one-pick poll inside the chat', !ta.chat.some((m) => m.poll));
+  const tb = new Table({ io, room: { code: 'QUI1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 6, study: { series: 'a', round: 1, of: 2, order: ['board', 'auto'], structure: 'board' } });
+  tb.connected = () => true; await tb.start();
+  for (const h of ids) tb.ready(h.key);
+  await until(() => tb.stage === 'chat');
+  tb.say('u1', 'i want UTC'); tb.say('u2', 'pacific beach for sure');
+  for (let i = 0; i < 4; i++) { tb.stageStartedAt -= 200000; tb.lastInterjectAt = 0; tb.lastAiSayAt = 0; tb.listen(); }
+  check('the quiet AI of the full board round says nothing on its own', tb.style === 'quiet' && tb.interjections === 0);
+  for (const x of [ta, tb]) { x.endReason = 'host'; x.enter('done'); }
 }
 for (const x of lobby.tables.values()) { clearInterval(x.tick); x.clearStageTimers?.(); }
 await sleep(100);

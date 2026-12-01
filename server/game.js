@@ -495,7 +495,7 @@ export class Table {
         this.style = this.study.structureDef.style || this.style;
         const secs = this.study.round === 0 ? PRACTICE_SECONDS.chat : ROUND_MINUTES * 60;
         this.stageEndsAt = Date.now() + sec(secs);
-        this.log('system', 'study_round_started', { series: this.study.series, round: this.study.round, order: this.study.order, structure: this.study.structure, ui: this.ui(), variant: this.task.variant, minutes: secs / 60,
+        this.log('system', 'study_round_started', { series: this.study.series, round: this.study.round, order: this.study.order, structure: this.study.structure, ui: this.ui(), ai_style: this.style, variant: this.task.variant, minutes: secs / 60,
           people: this.humans().length, ai_players: this.ais().length });
       }
       if (this.style === null) this.style = this.humans().length >= 4 ? 'active' : 'light';
@@ -1003,7 +1003,7 @@ export class Table {
 
   // Listening tables only: cards the AI adds on its own when the chat calls for them. One of each per chat.
   autoCards() {
-    if (this.style === 'quiet') return; // cards only when someone asks
+    if (this.style === 'quiet' || this.study) return; // cards only when someone asks; the study builds its own (autoUiFrom)
     if (this.task.id === 'potluck' && !this.plates && this.panel().find((x) => x.id === 'main')?.status === 'agreed') this.openPlates(null, 'auto');
     if (this.task.id === 'movie' && !this.cinema && ['movie', 'where', 'when'].every((f) => this.panel().find((x) => x.id === f)?.status === 'agreed')) this.openCinema(null, 'auto');
     const field = placeField(this.task);
@@ -2025,7 +2025,21 @@ export class Table {
   }
 
   interject(text, type, payload, extra) {
-    if (this.aiSay(text, type, payload, false, null, extra)) { this.interjections++; this.lastInterjectAt = Date.now(); }
+    // In the study, what the AI raises appears as a card beside the chat (where people can tick several options), and
+    // the chat line points to it, instead of a one-pick poll inside the chat.
+    let card = null;
+    if (this.study && extra?.poll) {
+      const field = extra.poll, f = this.task.fields.find((x) => x.id === field);
+      const { poll, checkin, ...rest } = extra; extra = Object.keys(rest).length ? rest : null;
+      if (f && this.ui() !== 'board') {
+        card = () => {
+          if (!f.personal && !this.autoPolled?.[field]) { (this.autoPolled = this.autoPolled || {})[field] = true; this.fieldPoll(field, null, 'auto'); }
+          else if (!this.autoShown?.[field]) { (this.autoShown = this.autoShown || {})[field] = true; this.showPart(field, null, 'auto'); }
+        };
+        text = `${text} Tick what works for you on the right.`;
+      }
+    }
+    if (this.aiSay(text, type, payload, false, null, extra)) { this.interjections++; this.lastInterjectAt = Date.now(); card?.(); }
   }
 
   cap() { return STYLES[this.style] ?? STYLES.light; }
@@ -2777,10 +2791,10 @@ export class Table {
       cinema: this.cinemaView(me),
       plates: this.platesView(me),
       tools: this.tools.map((t) => viewTool(t, me?.pcode, (c) => (c === 'AI' ? 'the AI' : this.nameOf(this.byCode(c))))),
-      study: this.study ? { round: this.study.round, of: this.study.of || 2, structure: { id: this.study.structure, name: this.study.structureDef.name, short: this.study.structureDef.short, blurb: this.study.structureDef.blurb, ui: this.ui() },
+      study: this.study ? { round: this.study.round, of: this.study.of || 2, structure: { id: this.study.structure, name: this.study.structureDef.name, short: this.study.structureDef.short, blurb: this.study.structureDef.blurb, ui: this.ui(), style: this.study.structureDef.style },
         ui: this.ui(), variant: this.task.variant || null, minutes: ROUND_MINUTES, endsAt: this.stage === 'chat' ? this.stageEndsAt : null,
         surveyed: !!(me && this.surveys?.[`${me.pcode}:${this.study.round}`]), finalDone: !!(me && this.surveys?.[`${me.pcode}:0`]),
-        names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: STRUCTURES[id].name, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,
+        names: Object.fromEntries(this.study.order.map((id, i) => [id, { name: `${STRUCTURES[id].name}, AI ${STRUCTURES[id].style === 'active' ? 'active' : 'quiet'}`, round: i + 1 }])), items: ROUND_ITEMS, finalItems: FINAL_ITEMS,
         practice: this.study.round === 0 && me ? { said: me.msgs > 0, asked: (me.asks || 0) > 0, ticked: this.task.fields.some((f) => this.worksFor(me.pcode, f.id).length), made: this.tools.some((t) => t.by === me.pcode), signed: !!this.accepts[key] || !!this.deal } : null,
         next: this.nextTableId || null } : null,
       travel: this.stage === 'chat' || this.stage === 'done' ? this.travelView(me) : null,
@@ -3256,7 +3270,7 @@ export class Table {
   hostView() {
     return {
       id: this.id, number: this.number, stage: this.stage, stageEndsAt: this.stageEndsAt, stageStartedAt: this.stageStartedAt || null, serverNow: Date.now(),
-      study: this.study ? { round: this.study.round, of: this.study.of, structure: this.study.structureDef.name, surveyed: this.humans().filter((h) => this.surveys?.[`${h.pcode}:${this.study.round}`]).length, finals: this.humans().filter((h) => this.surveys?.[`${h.pcode}:0`]).length } : null,
+      study: this.study ? { round: this.study.round, of: this.study.of, structure: `${this.study.structureDef.name}, AI ${this.study.structureDef.style === 'active' ? 'Active' : 'Quiet'}`, surveyed: this.humans().filter((h) => this.surveys?.[`${h.pcode}:${this.study.round}`]).length, finals: this.humans().filter((h) => this.surveys?.[`${h.pcode}:0`]).length } : null,
       target: this.target, humans: this.humans().length, ready: this.humans().filter((h) => h.ready).length, mode: this.mode, task: this.task.short, taskTitle: this.task.title,
       summary: this.summaryText(), plan: this.plan, ways: this.waysView(this.ways), complete: planComplete(this.task, this.plan), deal: this.deal, outcome: this.outcome,
       aiPaused: this.aiPaused, pausedBy: this.pausedBy, interjections: this.interjections, aiStyle: this.style, cap: this.cap(),
