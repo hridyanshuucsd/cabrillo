@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import { taskById, fieldName, optionName, planComplete } from './tasks.js';
 import { applyMessage, buildPanel, findConflict, topicOf, topicIn, isQuestion, statesWish, detectOptions, sameMessage } from './listener.js';
 import { q, logEvent } from './db.js';
-import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec, suggestUi, NEEDS_WEB_RE } from './ai.js';
+import { answerQuestion, summarize, aiMode, playerLine, wantsCompare, menuFor, hoursFor, genSpec, suggestUi, NEEDS_WEB_RE, pollTalk } from './ai.js';
+// AI cards a follow-up question can change in place, and how long a poll runs before the AI sums it up
+const CARD_BLOCKS = ['places', 'table', 'list', 'steps', 'compare'];
+const POLL_SECONDS = Number(process.env.POLL_SECONDS || 20);
+const FOLLOW_RE = /\b(these|those|them|this one|that one|the listings?|the list|the places|the card|the table|the map|which of|which one|nearer|nearest|closer|closest|cheaper|cheapest|sort|re-?rank|filter|only the|top \d|narrow)\b/i;
 import { planWhen, clock, openAt, forecast, sky, buildItinerary, BRING, OUTDOOR, NO_TRIP } from './artifacts.js';
 import { costFor, seatsFromFact, carpoolPicked, CHORES, sectionsFor, projectDates, HACK_MILESTONES, TICKETS, ROOMS, roomSlots, LISTINGS, perPerson, TRUCKS, PER_MILE, truckQuote,
   GIFTS, ROSTER, OPPONENTS, SIZES, AGENDA, STUDY_TOPICS, SHIFTS, SHIFT_START, INVITE_TASKS, inviteText } from './extras.js';
@@ -794,8 +798,10 @@ export class Table {
       last.refining = true; this.broadcast(); this.log(p.pcode, 'tool_remix_asked', { tool: last.id, request: text, fill: true });
       return this.refineTool(last, `${last.prompt}. ${text}`, last);
     }
-    if (!priv && this.study && !NEEDS_WEB_RE.test(text) && this.uiRequest(p, text)) return; // internet questions get a real answer
-    if (!priv && MAKE_RE.test(text)) return this.makeTool(p, text, 'ask');
+    // a follow-up about the card the AI just made ("which of these is nearer?") goes to the AI, which can change that card
+    const followUp = !priv && FOLLOW_RE.test(text) && !!this.lastAiCard();
+    if (!priv && this.study && !followUp && !NEEDS_WEB_RE.test(text) && this.uiRequest(p, text)) return; // internet questions get a real answer
+    if (!priv && !followUp && MAKE_RE.test(text)) return this.makeTool(p, text, 'ask');
     if (!priv && IDEA_RE.test(text) && this.listening() && !this.mainHasIdeas()) return this.idea(p.key);
     if (!priv) this.noteMention(p, text);
     this.broadcast();
@@ -812,15 +818,19 @@ export class Table {
     if (!priv && MAP_RE.test(text) && placesOf(this.task).length && !this.study) { this.showMap(p, true); this.broadcast(); return; }
     if (aiMode() === 'scripted' && wantsCompare(text)) return this.compare(p, text, reply);
     this.setThinking(to, true);
-    let a;
+    let a, lastCard = null;
     try {
+      lastCard = priv ? null : this.lastAiCard();
       a = await answerQuestion(this.forModel(text), { task: this.task, asker: p.pcode, private: priv, summary: this.summaryText(true), people: this.peopleText(priv ? p : null),
-        facts: this.factsText(), recent: this.recentChat(16, { withAI: true, forKey: to }) });
+        facts: this.factsText(), recent: this.recentChat(16, { withAI: true, forKey: to }), cards: this.cardsText(),
+        lastCard: lastCard ? JSON.stringify({ text: lastCard.text, blocks: lastCard.blocks.filter((b) => b.type !== 'links') }) : null });
     } finally { this.setThinking(to, false); }
     if (this.stage !== 'chat') return;
     const fix = (t) => this.withNames(t);
     const blocks = (a.blocks || []).map((b) => b.type === 'compare' ? { ...b, items: b.items.map((x) => ({ ...x, pros: x.pros.map(fix), cons: x.cons.map(fix) })) }
-      : b.type === 'table' ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b.items ? { ...b, items: b.items.map(fix) } : b);
+      : b.type === 'table' ? { ...b, rows: b.rows.map((r) => r.map(fix)) }
+      : b.type === 'places' ? { ...b, items: b.items.map((x) => ({ ...x, note: fix(x.note), detail: fix(x.detail) })) }
+      : b.items ? { ...b, items: b.items.map((x) => (typeof x === 'string' ? fix(x) : x)) } : b);
     // an answer with a list, right after an empty tool was made ("rank them on the right"): the list goes into the tool
     const filled = !priv && this.fillEmptyTool(blocks, p);
     const pick = blocks.find((b) => b.type === 'pick');
@@ -839,6 +849,15 @@ export class Table {
       if (b.type === 'weather') { this.wantWeather(null); extra.board = 'weather'; }
       if (b.type === 'itinerary') { this.refreshArtifacts(); extra.board = 'day'; }
       if (b.type === 'quiz') { this.deckFromAI(b.items); extra.board = 'study'; }
+    }
+    // "which of these is nearer?": the AI changes the card it made, in place, instead of posting a new one
+    const cardish = extra.blocks.filter((b) => b.type !== 'links');
+    if (a.update && lastCard && cardish.length && !priv) {
+      const oldLinks = lastCard.blocks.filter((b) => b.type === 'links'), newLinks = extra.blocks.filter((b) => b.type === 'links');
+      lastCard.blocks = [...cardish, ...(newLinks.length ? newLinks : oldLinks)];
+      lastCard.version = (lastCard.version || 1) + 1; lastCard.updatedBy = p.pcode;
+      this.log(p.pcode, 'ai_card_updated', { card: lastCard.id, request: text, version: lastCard.version, blocks: cardish.map((b) => b.type) });
+      return reply(fix(a.text), 'ai_answer', { source: a.source, updated: lastCard.id }, { ref: lastCard.id });
     }
     reply(fix(a.text), 'ai_answer', { source: a.source, blocks: blocks.map((b) => b.type) }, extra);
     if (pay && !priv) this.billFromModel(pay, p);
@@ -1667,6 +1686,7 @@ export class Table {
     if (!toolAnswerOf(tool, p.pcode, Number(block) || 0, value)) return;
     p.actSeq = this.seq;
     this.log(p.pcode, 'tool_answer', { tool: tool.id, block: Number(block) || 0, value });
+    this.armPoll(tool);
     // a poll tied to a part of the plan: the vote is a pick
     const b = tool.spec.blocks[Number(block) || 0];
     if (b?.field && b.type === 'choice') { // each option ticked or not is a mark: works for me, or not said
@@ -1991,6 +2011,79 @@ export class Table {
       return `${f.name}: ${f.options.map((o) => `${o.name} (${who(o.who)})`).join(' or ')}`;
     });
     return parts.join('; ') + '.';
+  }
+  // ---------- what is on the screen, for the AI ----------
+  // People as codes (the model's convention, turned into names after), AI players by first name.
+  codeOrName(c) { const p = this.byCode(c); return p?.isAI ? this.nameOf(p) : c; }
+  cardsText() {
+    const out = [], who = (cs) => (cs.length ? cs.map((c) => this.codeOrName(c)).join(', ') : 'nobody');
+    for (const f of this.task.fields) {
+      const ticks = f.options.map((o) => [o.name, this.players.filter((x) => this.worksFor(x.pcode, f.id).includes(o.id)).map((x) => x.pcode)]).filter(([, cs]) => cs.length);
+      if (ticks.length) out.push(`- ${f.name}, what works for whom: ${ticks.map(([n, cs]) => `${n} (${who(cs)})`).join('; ')}`);
+    }
+    for (const t of this.tools) {
+      t.spec.blocks.forEach((b, bi) => {
+        const A = t.answers[bi] || {}, people = Object.keys(A);
+        const head = `- ${t.closed ? '(closed) ' : ''}"${t.spec.title}"${t.spec.blocks.length > 1 ? ` / ${b.label}` : ''} (${b.type}${b.multi ? ', pick any' : ''}, made by ${this.codeOrName(t.by)})`;
+        if (['choice', 'claim'].includes(b.type)) out.push(`${head}: ${b.options.map((o) => `${o.label}: ${who(people.filter((c) => (A[c] || []).includes(o.id)))}`).join('; ') || 'no options yet'}`);
+        else if (b.type === 'rank') out.push(`${head}: ${people.length ? people.map((c) => `${this.codeOrName(c)} ranked ${(A[c] || []).map((id) => b.options.find((o) => o.id === id)?.label).filter(Boolean).join(' > ')}`).join('; ') : `options ${b.options.map((o) => o.label).join(', ')}, nobody ranked yet`}`);
+        else if (b.type === 'slots') out.push(`${head}: ${b.options.map((o) => `${o.label}: yes ${who(people.filter((c) => A[c][o.id] === 'yes'))}, maybe ${who(people.filter((c) => A[c][o.id] === 'maybe'))}, no ${who(people.filter((c) => A[c][o.id] === 'no'))}`).join('; ')}`);
+        else if (b.type === 'scale') out.push(`${head}: ${people.map((c) => `${this.codeOrName(c)} ${b.prefix || ''}${A[c]}${b.unit ? ` ${b.unit}` : ''}`).join(', ') || 'nobody yet'}`);
+        else if (b.type === 'tally') out.push(`${head}: ${b.options.map((o) => `${o.label} x${people.reduce((n, c) => n + (A[c][o.id] || 0), 0)}`).join(', ')}`);
+        else if (b.type === 'text') out.push(`${head}: ${people.flatMap((c) => A[c].map((x) => `${this.codeOrName(c)}: "${x}"`)).join('; ') || 'nothing yet'}`);
+        else if (b.type === 'split') out.push(`${head}: in: ${who(people.filter((c) => A[c]))}`);
+      });
+    }
+    for (const m of this.chat.filter((x) => x.from === 'AI' && x.answer && !x.to && x.blocks?.some((b) => CARD_BLOCKS.includes(b.type))).slice(-4)) {
+      for (const b of m.blocks.filter((x) => CARD_BLOCKS.includes(x.type))) {
+        const items = b.items ? b.items.map((x) => (typeof x === 'string' ? x : [x.name, x.price, x.note].filter(Boolean).join(', '))) : b.rows ? b.rows.map((r) => r.join(', ')) : [];
+        out.push(`- AI card "${b.title || b.type}"${m.version > 1 ? ' (updated)' : ''}: ${items.slice(0, 8).join(' | ')}`);
+      }
+    }
+    return out.join('\n');
+  }
+  // The newest card the AI made in answer to someone (a places map, a table, a list, pros and cons), from the last
+  // stretch of the chat: a follow-up question can change it in place.
+  lastAiCard() {
+    const recent = this.chat.slice(-30);
+    return [...recent].reverse().find((m) => m.from === 'AI' && m.answer && !m.to && m.blocks?.some((b) => CARD_BLOCKS.includes(b.type))) || null;
+  }
+  // Polls: a short timer starts with the first vote; when it runs out (or everyone has voted), the AI tells the group
+  // what people picked and what could come next. A change in the votes afterwards starts it again (three times at most).
+  armPoll(tool) {
+    const b = tool.spec.blocks[0];
+    if (!b || !['choice', 'rank', 'slots', 'claim'].includes(b.type) || tool.closed || (tool.summaries || 0) >= 3) return;
+    const sig = JSON.stringify(tool.answers);
+    if (sig === tool.summedSig) return;
+    const all = this.active().every((h) => tool.answers[0]?.[h.pcode]);
+    const at = Date.now() + sec(all ? 3 : POLL_SECONDS);
+    tool.sumAt = tool.sumAt ? Math.min(tool.sumAt, at) : at;
+  }
+  async summarizePoll(tool) {
+    tool.sumAt = null; tool.summedSig = JSON.stringify(tool.answers); tool.summaries = (tool.summaries || 0) + 1;
+    const b = tool.spec.blocks[0], A = tool.answers[0] || {}, people = Object.keys(A);
+    if (!people.length || this.stage !== 'chat' || this.deal) return;
+    const label = (id) => b.options.find((o) => o.id === id)?.label;
+    let rows;
+    if (b.type === 'rank') { const score = {}; for (const c of people) (A[c] || []).forEach((id, i) => { score[id] = (score[id] || 0) + b.options.length - i; }); rows = b.options.map((o) => [o.label, score[o.id] || 0, []]).sort((x, y) => y[1] - x[1]); }
+    else if (b.type === 'slots') rows = b.options.map((o) => [o.label, people.filter((c) => A[c][o.id] === 'yes').length, people.filter((c) => A[c][o.id] === 'yes')]).sort((x, y) => y[1] - x[1]);
+    else rows = b.options.map((o) => [o.label, people.filter((c) => (A[c] || []).includes(o.id)).length, people.filter((c) => (A[c] || []).includes(o.id))]).sort((x, y) => y[1] - x[1]);
+    const names = (cs) => list(cs.map((c) => this.nameOf(this.byCode(c))));
+    const missing = this.active().filter((h) => !A[h.pcode]).map((h) => h.name);
+    const top = rows[0], everyone = top && b.type !== 'rank' && top[2].length === people.length && people.length > 1;
+    let text = b.type === 'rank'
+      ? `Ranking so far: ${rows.filter((r) => r[1]).map((r, i) => `${i + 1}. ${r[0]}`).join(', ')}.`
+      : `"${tool.spec.title}": ${rows.filter((r) => r[1]).map((r) => `${r[0]} ${r[1]} (${names(r[2])})`).join(', ')}.`;
+    text += everyone ? ` ${top[0]} works for everyone who answered${b.field ? ', so it could be the plan' : ''}.` : top && rows[1] && top[1] === rows[1][1] ? ` ${top[0]} and ${rows[1][0]} are tied; a quick word on what matters most could settle it.` : top ? ` ${top[0]} leads.` : '';
+    if (missing.length) text += ` Still waiting on ${list(missing)}.`;
+    // the model, when there is one, says it more naturally and suggests a next step
+    try {
+      const said = await pollTalk({ title: tool.spec.title, kind: b.type, tally: rows.map((r) => `${r[0]}: ${r[1]}${r[2].length ? ` (${r[2].map((c) => this.codeOrName(c)).join(', ')})` : ''}`).join('; '), missing: missing.join(', '), plan: this.summaryText(true), field: b.field ? this.task.fields.find((f) => f.id === b.field)?.name : null });
+      if (said && this.stage === 'chat' && !this.deal) text = this.withNames(said);
+    } catch { /* the rule-based line stands */ }
+    if (this.stage !== 'chat' || this.deal) return;
+    const m = this.chat.find((x) => x.kind === 'gen' && x.toolId === tool.id);
+    this.aiSay(text, 'poll_summary', { tool: tool.id, tally: rows.map((r) => [r[0], r[1]]), missing }, false, null, { ref: m?.id || null });
   }
   // short: first names for AI players, for use inside a sentence.
   names(pcodes, short) { return pcodes.map((c) => { const p = this.byCode(c); return p ? (short ? this.nameOf(p) : p.name) : c; }); }
@@ -2703,6 +2796,7 @@ export class Table {
       }
       if (this.ui() === 'auto' && this.autoPending?.length && this.autoUiFrom([])) this.broadcast();
       if (this.listening()) { this.listen(); this.protectSharedLimits(); this.autoCards(); }
+      for (const t of this.tools) if (t.sumAt && Date.now() >= t.sumAt && !t.summing) { t.summing = true; this.summarizePoll(t).finally(() => { t.summing = false; }); }
       this.aiNudge();
       // Every change already broadcasts; this slower refresh only keeps away markers current.
       if (Date.now() - this.lastBroadcast > 5000) this.broadcast();

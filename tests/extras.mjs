@@ -33,6 +33,8 @@ await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
 // One table: a new class session for the scenario, one person joins and the host fills the rest with AI players.
 async function table(task, { phone = false } = {}) {
   await host.goto(`${BASE}/`);
+  await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
+  if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
   await host.getByRole('button', { name: 'Set up a class session' }).click();
   await host.getByLabel('Scenario').selectOption(task);
   await host.getByLabel('People per table').selectOption('3');

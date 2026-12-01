@@ -31,6 +31,8 @@ async function run(label, port, env, extraArgs = []) {
     await host.getByLabel('Password').fill('a-long-password');
     await host.locator('input[type=checkbox]').check();
     await host.getByRole('button', { name: 'Create account' }).click();
+    await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
+    if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
     await host.getByRole('button', { name: 'Set up a class session' }).click();
     await host.getByLabel('Scenario').selectOption('outing');
     await host.getByLabel('People per table').selectOption('3');
@@ -82,7 +84,7 @@ async function run(label, port, env, extraArgs = []) {
     check(`${label}: "@AI how do we get there by bus" gets an answer`, await ask('@AI how do we get there by bus, step by step?'));
     check(`${label}: "@AI split $60 three ways" gets an answer`, await ask('@AI if it costs $60 total how do we split it each?'));
     if (label === 'model') {
-      check('model: a question about real places is answered with web search, with its sources as links', await ask('@ai what escape rooms are near us?') && await wait(a.getByRole('link', { name: 'Escape Room A' }).first(), 5000) && !(await a.locator('.bubble.ai').last().innerText()).includes('example.com'));
+      check('model: a question about real places is answered with web search, with its sources as links', await ask('@ai what escape rooms are near us?') && await wait(a.getByRole('link', { name: 'Escape Room A' }).first(), 5000) && !(await a.locator('.bubble.ai').last().innerText()).includes('https://'));
       await a.screenshot({ path: `${DIR}/model_027_search.png` });
       const seeBring = a.getByRole('button', { name: 'See who brings what' }).last();
       const hasBtn = (await seeBring.count()) >= 1;

@@ -119,7 +119,7 @@ check('jsonObjects handles braces inside strings', jsonObjects('{"a": "x } y"} t
   check('hours from the web: closed days, pm times, past midnight', ph.days[0] === null && ph.days[1][0] === 960 && ph.days[2][0] === 960 && ph.days[3][1] === 26 * 60 && ph.days[4] === null && A.openAt(ph, 5, 24 * 60 + 30).open === true, JSON.stringify(ph.days));
   check('weather codes', A.sky(0) === 'clear' && A.sky(2) === 'partly' && A.sky(45) === 'fog' && A.sky(61) === 'rain' && A.sky(95) === 'storm');
   const blocks = cleanBlocks([{ type: 'bring', items: ['Water', ''] }, { type: 'agree', items: ['We split gas'] }, { type: 'weather' }], t);
-  check('model blocks: bring and agree (at most two blocks)', blocks.length === 2 && blocks[0].items.join() === 'Water' && blocks[1].type === 'agree');
+  check('model blocks: bring, agree and weather (at most three blocks)', blocks.length === 3 && blocks[0].items.join() === 'Water' && blocks[1].type === 'agree' && blocks[2].type === 'weather');
 }
 
 // ---------- second set ----------

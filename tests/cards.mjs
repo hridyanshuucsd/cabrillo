@@ -27,6 +27,8 @@ try {
   await host.getByLabel('Password').fill('a-long-password');
   await host.locator('input[type=checkbox]').check();
   await host.getByRole('button', { name: 'Create account' }).click();
+  await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
+  if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
   await host.getByRole('button', { name: 'Set up a class session' }).click();
   await host.getByLabel('Scenario').selectOption('outing');
   await host.getByLabel('People per table').selectOption('3');

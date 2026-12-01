@@ -39,6 +39,8 @@ try {
   await host.getByLabel('Password').fill('a-long-password');
   await host.locator('input[type=checkbox]').check();
   await host.getByRole('button', { name: 'Create account' }).click();
+  await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
+  if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
   await host.getByRole('button', { name: 'Set up a class session' }).click();
   await host.getByLabel('Scenario').selectOption('outing');
   await host.getByLabel('People per table').selectOption('3');
@@ -176,6 +178,7 @@ try {
   await y.getByText(`${xn} picked Old Town for where.`).waitFor({ timeout: 5000 });
   check('a tap shows in the chat for everyone', true);
   await shot(x, '07_chat_board');
+  if (!(await x.locator('.pchip[aria-label^="When:"]').count())) await x.getByRole('button', { name: /more parts? to decide/ }).click();
   await x.locator('.pchip[aria-label^="When:"]').click();
   await shot(x, '08_pick_sheet');
   await x.getByRole('dialog').getByRole('button', { name: 'Done' }).click();

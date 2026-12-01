@@ -248,7 +248,7 @@ export function partialJson(text) {
 export function cleanBlocks(blocks, task) {
   const out = [];
   for (const b of Array.isArray(blocks) ? blocks : []) {
-    if (out.length >= 2) break;
+    if (out.length >= 3) break;
     if (!b || typeof b !== 'object') continue;
     const title = str(b.title, 80);
     if ((b.type === 'list' || b.type === 'steps') && strs(b.items, 8, 160).length) out.push({ type: b.type, title, items: strs(b.items, 8, 160) });
@@ -259,6 +259,15 @@ export function cleanBlocks(blocks, task) {
     } else if (b.type === 'compare') {
       const items = (Array.isArray(b.items) ? b.items : []).slice(0, 4).map((x) => ({ name: str(x?.name, 60), pros: strs(x?.pros, 3, 90), cons: strs(x?.cons, 3, 90) })).filter((x) => x.name && (x.pros.length || x.cons.length));
       if (items.length) out.push({ type: 'compare', title, items });
+    } else if (b.type === 'places') {
+      const num = (x, lo, hi) => (Number.isFinite(+x) && +x >= lo && +x <= hi ? +x : null);
+      const items = (Array.isArray(b.items) ? b.items : []).slice(0, 8).map((x) => {
+        const lat = num(x?.lat, 32, 34), lng = num(x?.lng, -118, -116); // San Diego County and around
+        const url = /^https?:\/\//.test(String(x?.url || '')) ? String(x.url).slice(0, 400) : '';
+        return { name: str(x?.name, 70), address: str(x?.address, 90), price: str(x?.price, 40), detail: str(x?.detail, 120), note: str(x?.note, 90),
+          url, site: str(x?.site, 30), ...(lat !== null && lng !== null ? { lat, lng } : {}), ...(x?.highlight ? { highlight: true } : {}), ...(num(x?.rank, 1, 20) ? { rank: +x.rank } : {}) };
+      }).filter((x) => x.name);
+      if (items.length) out.push({ type: 'places', title: title || 'Places', items, ...(str(b.legend, 120) ? { legend: str(b.legend, 120) } : {}) });
     } else if (b.type === 'pick' && task.fields.some((f) => f.id === b.field)) out.push({ type: 'pick', field: b.field });
     else if (b.type === 'map') out.push({ type: 'map' });
     else if (b.type === 'todo' && strs(b.items, 8, 120).length) out.push({ type: 'todo', items: strs(b.items, 8, 120) });
@@ -281,7 +290,7 @@ export function parseAnswer(raw, task) {
   const text = unfence(raw);
   const objs = jsonObjects(text);
   const whole = objs.find((o) => o.value && typeof o.value === 'object' && (typeof o.value.text === 'string' || Array.isArray(o.value.blocks)));
-  if (whole) return { text: str(whole.value.text, 700) || 'Here you go.', blocks: cleanBlocks(whole.value.blocks, task) };
+  if (whole) return { text: str(whole.value.text, 700) || 'Here you go.', blocks: cleanBlocks(whole.value.blocks, task), needsWeb: whole.value.needs_web === true, update: whole.value.update === true };
   // No wrapper object: take any objects that look like blocks, and use the words around them as the text.
   const loose = objs.filter((o) => o.value && typeof o.value === 'object' && typeof o.value.type === 'string');
   let rest = text;
@@ -303,7 +312,7 @@ Game information:
 ${info}
 Plan so far (from the chat and taps):
 ${ctx.summary}
-${ctx.facts ? `What the app knows about the options:\n${ctx.facts}\n` : ''}${ctx.people ? `Basic facts about each person at the table (fine to use):\n${ctx.people}\n` : ''}Recent chat, including earlier questions to the AI and its answers (people appear as codes such as P01; AI players, who fill empty seats, by first name; the AI as AI; newest last):
+${ctx.facts ? `What the app knows about the options:\n${ctx.facts}\n` : ''}${ctx.people ? `Basic facts about each person at the table (fine to use):\n${ctx.people}\n` : ''}${ctx.cards ? `Cards and tools on the screen, and what people did on them (ticks, votes, sign-ups):\n${ctx.cards}\n` : ''}${ctx.lastCard ? `The most recent card you made (you may change it; see "update"):\n${ctx.lastCard}\n` : ''}Recent chat, including earlier questions to the AI and its answers (people appear as codes such as P01; AI players, who fill empty seats, by first name; the AI as AI; newest last):
 ${ctx.recent || '(nothing yet)'}`;
 }
 
@@ -317,18 +326,23 @@ Rules:
 - You cannot see anyone's private limit unless it was shared in the chat. Never guess one.
 - The game's own prices, times and limits are invented: for those, use only the information given. Real-world facts about real places are fine.
 - Everyone at the table is a student at UC San Diego (La Jolla, San Diego, California). Unless they say otherwise, assume they mean places in and around San Diego. Never ask for their location.
+- You can see every card on the screen and what people ticked, voted or signed up for. When asked about them, answer from that, naming who chose what.
+- If answering well needs current or real-world information you do not have (live listings, prices today, opening hours, events, news, reviews, anything on a website) and you have no web search for this question, set "needs_web": true and the app will search the web and ask you again. Never invent listings, prices or links.
+- When the question asks to change, filter, sort, re-rank, narrow down or re-show something on the most recent card you made ("which of these is nearer", "only the cheaper ones", "show it on the map", "top 3"), set "update": true and return the whole changed card in "blocks"; the app replaces that card on the screen instead of posting a new one. Keep "text" to one sentence saying what changed.
+- Real places, apartments, listings, restaurants or anything with a location: use a places block (it draws a map with numbered pins and a card per place). Give lat and lng when you know them (from search results or the address), the price, a one-line detail, and the url of the source page. To show which is nearer, cheaper or better on some measure, order the items by it, set "rank", mark the best ones with "highlight": true, and say what the order means in "legend".
 - When you have web search, use it for real-world and current information (places near campus, hours, prices, events, weather, reviews, apartment listings on Zillow, Redfin, Apartments.com or Craigslist) and name real places. For listings, put them in a table block (columns such as Place, Rent, Beds and baths, Site), real ones only, and say that listings change daily; the source links appear under your answer. Without it, give your best general knowledge of San Diego and say that details such as hours and prices may have changed.
 - People appear as codes such as P01, and AI players by first name. When you mention a person, write the code exactly as given (for example P01); never invent a name.
 - Plain language. No emojis, no em dashes, no contractions. Keep "text" short: at most 2 sentences and 30 words. The chat moves fast; put any detail in blocks, which appear on the group's plan board.
 - Use earlier questions and answers in the chat for follow-ups ("what about the second one").
 - For pros and cons or a comparison, use one compare block. Compare only the options asked about; "the top two" means the two options with the most support so far.
 Answer with one JSON object and nothing else:
-{"text": "...", "blocks": [ ... ]}
+{"text": "...", "blocks": [ ... ], "needs_web": false, "update": false}
 "blocks" is optional, at most 2, and only when it helps. Blocks go inside the "blocks" array, never after the object. Block types:
 {"type": "list", "title": "...", "items": ["...", ...]}            (up to 8 short items)
 {"type": "steps", "title": "...", "items": ["...", ...]}           (up to 8 short steps, in order)
 {"type": "table", "title": "...", "columns": ["...", ...], "rows": [["...", ...], ...]}   (up to 4 columns, 8 rows)
 {"type": "compare", "title": "...", "items": [{"name": "<option name exactly as given>", "pros": ["..."], "cons": ["..."]}]}   (2 to 4 items; up to 3 pros and 3 cons each, at most 10 words each)
+{"type": "places", "title": "...", "legend": "what the order or highlight means", "items": [{"name": "...", "address": "...", "price": "$2,950/mo", "detail": "2 bd, 1 ba, 900 sq ft", "note": "12 min by bus to campus", "url": "https://...", "site": "Zillow", "lat": 32.87, "lng": -117.21, "rank": 1, "highlight": true}]}   (up to 8 real places; drawn as a map plus cards; UC San Diego is always shown on the map)
 {"type": "pick", "field": "<part id>"}    (shows the options of one part of the plan as buttons to tap)
 {"type": "map"}                           (shows the place options on a map)
 {"type": "pay", "title": "...", "rows": [{"who": "<code or AI player name>", "amount": 25.5, "to": "<code, AI player name, or a payee such as the restaurant>", "for": "..."}]}   (who owes whom how much, as a card each person can pay from through the AI; use it when people ask who owes what, want to split a cost, or want to pay; amounts in dollars, worked out from the facts given)
@@ -377,7 +391,7 @@ async function searchAnswer(system, user) {
         const body = { model, instructions: system, input: user, max_output_tokens: 4000,
           tools: [{ type: 'web_search', user_location: { type: 'approximate', country: 'US', city: 'San Diego', region: 'California', timezone: 'America/Los_Angeles' } }] };
         if (reasoning) body.reasoning = reasoning;
-        const r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', signal: controller.signal,
+        const r = await fetch(`${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/responses`, { method: 'POST', signal: controller.signal,
           headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
         if (r.ok) {
           const d = await r.json();
@@ -447,15 +461,22 @@ export async function answerQuestion(question, ctx) {
       if (r?.text) {
         const a = parseAnswer(unlink(r.text), ctx.task);
         a.text = unlink(a.text);
-        for (const b of a.blocks) if (b.items) b.items = b.items.map(unlink);
+        for (const b of a.blocks) if (b.items) b.items = b.items.map((x) => (typeof x === 'string' ? unlink(x) : b.type === 'places' ? { ...x, note: unlink(x.note), detail: unlink(x.detail) } : x));
         if (a.text) return { ...a, links: r.links, source: r.source };
       }
     } catch (e) { console.error('AI search failed, answering without it:', e.message); }
   }
   try {
-    const r = await chat(ASK + (ctx.private ? PRIVATE_NOTE : ''), `${context(ctx)}\n\nQuestion from ${ctx.asker}${ctx.private ? ' (asked privately)' : ''}: ${question}`, 700, { json: true, timeoutMs: 25000 });
+    const r = await chat(ASK + (ctx.private ? PRIVATE_NOTE : ''), `${context(ctx)}\n\nQuestion from ${ctx.asker}${ctx.private ? ' (asked privately)' : ''}: ${question}`, 1400, { json: true, timeoutMs: 25000 });
     if (r?.text) {
       const a = parseAnswer(r.text, ctx.task);
+      // the model itself judged that this needs the internet: search, and answer again with the results
+      if (a.needsWeb && aiMode() === 'openai' && process.env.AI_SEARCH !== 'off') {
+        try {
+          const w = await searchAnswer(ASK + (ctx.private ? PRIVATE_NOTE : '') + '\nYou have web search for this question.', `${context(ctx)}\n\nQuestion from ${ctx.asker}${ctx.private ? ' (asked privately)' : ''}: ${question}`);
+          if (w?.text) { const b = parseAnswer(unlink(w.text), ctx.task); b.text = unlink(b.text); if (b.text) return { ...b, links: w.links, source: w.source }; }
+        } catch (e) { console.error('AI search (asked for by the model) failed:', e.message); }
+      }
       if (a.text) return { ...a, source: r.source };
     }
   } catch (e) { console.error('AI call failed, using scripted answer:', e.message); }
@@ -563,4 +584,18 @@ Your goal: ${ctx.move}`;
     if (!texts.length) return { quiet: true, source: r.source };
     return { text: texts[0], rest: texts.slice(1), picks: j.picks && typeof j.picks === 'object' ? j.picks : {}, mentionsLimit: !!j.mentions_limit, source: r.source };
   } catch (e) { console.error('AI player line failed:', e.message); return null; }
+}
+
+// ---------- a poll's result, said to the group ----------
+// After a poll's short timer: what people picked, and a next step. Returns null without a key or on failure; the app
+// then posts its own rule-based line.
+const POLL_TALK = `You are the AI in a small group chat where students make one plan together. A poll's timer just ran out. Tell the group, in at most 2 short sentences: what people picked (name who picked what when it helps), and one useful next step (lock in the option that works for everyone, settle a tie, or nudge the people who have not answered). You never vote or decide for them. People appear as codes such as P01 and AI players by first name: write them exactly as given. Warm and plain. No emojis, no em dashes, no contractions. Reply with the sentences only.`;
+export async function pollTalk(ctx) {
+  if (aiMode() === 'scripted') return null;
+  const r = await chat(POLL_TALK, `Poll: ${ctx.title} (${ctx.kind})${ctx.field ? `, tied to the plan's part "${ctx.field}"` : ''}
+Result: ${ctx.tally}
+Not answered yet: ${ctx.missing || 'nobody'}
+Plan so far: ${ctx.plan}`, 160, { timeoutMs: 9000, fast: true });
+  const t = r?.text?.replace(/\s+/g, ' ').replace(/^["']|["']$/g, '').trim();
+  return t && t.length <= 400 ? t : null;
 }

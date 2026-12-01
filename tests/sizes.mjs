@@ -76,6 +76,8 @@ for (const task of Object.values(TASKS)) {
   if (ONLY && !ONLY.includes(task.id)) continue;
   try {
     await host.goto(`${BASE}/`);
+    await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
+    if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
     await host.getByRole('button', { name: 'Set up a class session' }).click();
     await host.getByLabel('Scenario').selectOption(task.id);
     await host.getByLabel('People per table').selectOption('4');

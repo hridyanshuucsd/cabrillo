@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import MapView from './MapView.jsx';
 import { PartWidget, FlexToggle } from './Board.jsx';
+import { PollTimer } from './AnswerBlocks.jsx';
 
 // The parts of the lease, drawn for what each one is (study rounds, server/study.js):
 //   Area      a map and one tile per area: what a single costs there, the bus to campus, who wants it
@@ -243,6 +244,7 @@ export function PartPoll({ g, send, t }) {
         );
       })}
       <div className="tiny muted">{b.n} of {g.players.length} answered{b.multi ? ' · pick as many as work' : ''}</div>
+      <PollTimer t={t} g={g} />
     </section>
   );
 }

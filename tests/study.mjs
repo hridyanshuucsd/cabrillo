@@ -22,8 +22,8 @@ const emitted = [];
 const io = { to: (room) => ({ emit: (ev, data) => emitted.push({ room, ev, data }) }), sockets: { adapter: { rooms: { get: () => ({ size: 1 }) } } } };
 
 // ---------- the design ----------
-check('the whole class plays the same order: the full board first, then made as you talk',
-  S.ORDERS.length === 1 && S.ORDERS[0].join() === 'board,auto');
+check('counterbalanced: half the tables play the full board first, half play made as you talk first',
+  S.ORDERS.length === 2 && S.ORDERS[0].join() === 'board,auto' && S.ORDERS[1].join() === 'auto,board');
 check('two structures by default: the full board against made as you talk', S.PAIR.join() === 'board,auto' && S.ROUNDS_OF === 2);
 check('the full board goes with a quiet AI, cards made on the spot with an active one', S.STRUCTURES.board.style === 'quiet' && S.STRUCTURES.auto.style === 'active' && S.STRUCTURES.practice.style === 'quiet' && Object.values(S.STRUCTURES).every((x) => x.mode === 'listen'));
 const KINDS = ['money', 'sleep', 'timing', 'commute', 'checked'];
@@ -202,8 +202,14 @@ check('what appeared beside the chat, what was asked for, and what people opened
       const text = JSON.stringify({ text: 'Here are a few live listings near UTC.', blocks: [{ type: 'table', title: 'Listings', columns: ['Place', 'Rent', 'Beds'], rows: [['La Regencia', '$3,400', '2 bd'], ['Costa Verde Village', '$3,150', '2 bd']] }] });
       return new Response(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text, annotations: [{ type: 'url_citation', url: 'https://www.zillow.com/la-jolla-san-diego-ca/rentals/', title: 'Zillow rentals' }] }] }] }), { status: 200 });
     }
-    const body = JSON.parse(o.body); const sys = body.messages[0].content;
-    const out = /beside a group chat/.test(sys) ? { kind: 'tool', request: 'poll: pizza night or game night' } : { text: 'ok' };
+    const body = JSON.parse(o.body); const sys = body.messages[0].content, all = body.messages[1]?.content || '', user = all.split('Question from').pop();
+    if (/timer just ran out/.test(sys)) return new Response(JSON.stringify({ choices: [{ message: { content: 'Pizza night leads, picked by P01 and P02. Want to lock it in?' } }] }), { status: 200 });
+    const PL = (order) => ({ type: 'places', title: 'Listings near UTC', legend: order ? 'Ordered by time to campus' : '', items: [{ name: 'La Regencia', price: '$3,400', lat: 32.87, lng: -117.22, url: 'https://www.zillow.com/a', site: 'Zillow', ...(order ? { rank: 2 } : {}) }, { name: 'Costa Verde Village', price: '$3,150', lat: 32.868, lng: -117.215, url: 'https://www.zillow.com/b', site: 'Zillow', ...(order ? { rank: 1, highlight: true } : {}) }] });
+    const out = /beside a group chat/.test(sys) ? { kind: 'tool', request: 'poll: pizza night or game night' }
+      : /Someone tagged you with @AI/.test(sys) && /which of these is nearer/.test(user) ? { text: 'I reordered the listings by time to campus.', blocks: [PL(true)], update: true }
+      : /Someone tagged you with @AI/.test(sys) && /who picked what/.test(user) ? { text: all.includes('Pizza night: P01') ? 'Seen the poll' : 'No poll seen', blocks: [] }
+      : /Someone tagged you with @AI/.test(sys) && /cheap places to eat/.test(user) ? { text: 'Let me look that up.', needs_web: true }
+      : { text: 'ok' };
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }] }), { status: 200 });
   };
   const tm = new Table({ io, room: { code: 'MOD1', kind: 'quick', task: 'housing', autoStart: true }, humans: ids, mode: 'listen', taskId: 'housing', number: 8, study: { series: 'm', round: 1, of: 2, order: ['auto', 'board'], structure: 'auto' } });
@@ -224,6 +230,24 @@ check('what appeared beside the chat, what was asked for, and what people opened
   await tm.ask('u2', '@AI show me live zillow listings for the area UTC');
   const ans = tm.chat.filter((m) => m.from === 'AI' && m.answer).at(-1);
   check('"@AI show me live Zillow listings" searches the web and answers with a table and the source link', searched.length === 1 && tm.tools.length === nTools && !!ans?.blocks?.some((b) => b.type === 'table') && ans.blocks.some((b) => b.type === 'links' && /zillow/.test(JSON.stringify(b))), JSON.stringify(ans));
+  // the AI changes the card it made when asked ("which of these is nearer?"), in place
+  const card = tm.chat.filter((m) => m.from === 'AI' && m.answer).at(-1);
+  await tm.ask('u1', '@AI which of these is nearer to campus? show it on the map');
+  check('a follow-up changes the AI card in place: reordered, the best highlighted, marked as updated', card.version === 2 && card.blocks[0].type === 'places' && card.blocks[0].items.some((x) => x.highlight) && card.blocks.some((b) => b.type === 'links') && tm.chat.at(-1).ref === card.id, JSON.stringify(card.blocks[0]));
+  // the model decides a question needs the internet (no keyword for it): the app searches and asks again
+  const searchedBefore = searched.length;
+  await tm.ask('u2', '@AI any cheap places to eat around the new apartment?');
+  check('when the model says a question needs the web, the app searches and answers with the results', searched.length === searchedBefore + 1, String(searched.length));
+  // a poll: a short timer after the first vote, then the AI says what people picked
+  const poll = tm.tools.find((x) => !x.spec.blocks[0].field && x.spec.blocks[0].type === 'choice');
+  tm.toolAnswer('u1', poll.id, 0, [poll.spec.blocks[0].options[0].id]);
+  check('the first vote starts the poll timer', !!poll.sumAt && poll.sumAt > Date.now());
+  tm.toolAnswer('u2', poll.id, 0, [poll.spec.blocks[0].options[0].id]);
+  poll.sumAt = Date.now() - 1; tm.onTick();
+  await until(() => tm.chat.some((m) => m.ref === tm.chat.find((x) => x.kind === 'gen' && x.toolId === poll.id)?.id && /leads/.test(m.text)), 3000);
+  check('when the timer runs out, the AI tells the group what people picked and a next step', tm.chat.some((m) => /Pizza night leads, picked by Maya and Dev/.test(m.text || '')), JSON.stringify(tm.chat.slice(-2).map((m) => m.text)));
+  // the AI sees what people did on every card
+  check('what people picked on cards is in what the AI is told', /Pizza night: P01, P02/.test(tm.cardsText()) || /: P01, P02/.test(tm.cardsText()), tm.cardsText());
   const ping = await (await import('../server/ai.js')).aiPing();
   check('the AI check reports the model answering', ping.ok && ping.ai === 'openai', JSON.stringify(ping));
   // everyone agrees on everything and signs

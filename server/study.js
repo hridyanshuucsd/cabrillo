@@ -19,8 +19,7 @@
 //                      the plan when people bring it up, a poll of the options people are split on, a tool when someone
 //                      says "let's vote". Asking still works.
 // Three versions exist; a session compares two of them (PAIR, below; by default the full board against made as you
-// talk). The whole class plays the same round at the same time: every table gets the same order (Dec 1), and the
-// comparison is asked at the very end.
+// talk). Half the tables play each order (counterbalanced); the comparison is asked at the very end.
 // The question by default: is it better to see everything at once, or to have the AI build the interface as it is
 // needed?
 import { SCENARIOS } from './scenarios.js';
@@ -40,11 +39,11 @@ export const STRUCTURES = {
 export const PRACTICE = process.env.STUDY_PRACTICE !== 'off';
 export const PRACTICE_SECONDS = { brief: 45, chat: 120 };
 // Two structures, back to back (Dec 1, on Steven's advice: two are easier for people to keep apart in the survey, and
-// the session fits in about 30 minutes). Every table plays them in the same order, so the whole class is in the same
-// round at the same time. STUDY_PAIR picks another pair or order, for example STUDY_PAIR=auto,board.
-// STUDY_COUNTERBALANCE=on alternates the order by table instead.
+// the session fits in about 30 minutes). Counterbalanced: tables alternate, so half play the full board first and half
+// play made as you talk first. Everyone is still in round 1, then round 2, at the same time.
+// STUDY_COUNTERBALANCE=off gives every table the same order. STUDY_PAIR picks another pair.
 export const PAIR = (() => { const x = String(process.env.STUDY_PAIR || 'board,auto').split(',').map((y) => y.trim()).filter((y) => y in STRUCTURES && y !== 'practice'); return x.length === 2 && x[0] !== x[1] ? x : ['board', 'auto']; })();
-export const ORDERS = process.env.STUDY_COUNTERBALANCE === 'on' ? [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]] : [[PAIR[0], PAIR[1]]];
+export const ORDERS = process.env.STUDY_COUNTERBALANCE === 'off' ? [[PAIR[0], PAIR[1]]] : [[PAIR[0], PAIR[1]], [PAIR[1], PAIR[0]]];
 export const ROUNDS_OF = 2;
 export const ROUND_MINUTES = Number(process.env.STUDY_ROUND_MINUTES || 10);
 export const BRIEF_SECONDS = { first: 150, later: 75 };

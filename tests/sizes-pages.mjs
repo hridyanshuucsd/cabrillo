@@ -68,6 +68,7 @@ try {
   await host.getByRole('button', { name: 'Create account' }).click();
   await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
   await sweep(host, 'home');
+  if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
   await host.getByRole('button', { name: 'Set up a class session' }).click();
   await sweep(host, 'class_setup');
   await host.getByLabel('Scenario').selectOption('dinner');

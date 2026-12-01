@@ -4,6 +4,7 @@ import { api, emit, getSocket, msToClock, mmss, useCountdown, useSocketEvent } f
 import TopBar from '../components/Brand.jsx';
 import { PlanCard, InlineCard, IdeaCard } from '../components/Cards.jsx';
 import { MakeSheet } from '../components/GenTool.jsx';
+import { Block, Compare, cardBlocks } from '../components/AnswerBlocks.jsx';
 import { FullBoard, MadePanel, PartCard, PracticeSteps, madeItems } from '../components/StudyBoard.jsx';
 import PlanBoard, { Options, PartWidget, CalendarLinks, FlexToggle } from '../components/Board.jsx';
 import { emit as emitAck } from '../lib.js';
@@ -328,11 +329,11 @@ function ChatScreen({ g, send, keyboard, typers, online }) {
   };
   // A card named in the chat ("On the right ›"): in the full-board round it is a section of the board or a tool below it.
   const focusCard = (id) => {
-    if (ui !== 'board') return setFocusId(id);
     const m = g.chat.find((x) => x.id === id);
     if (!m) return;
+    if (ui !== 'board') { setFocusId(id); if (!wide && ui) setSheet({ type: 'board' }); if (!ui) document.getElementById(`ans-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (m.kind === 'part') { setOpenPart({ field: m.field, n: Date.now() }); openBoard(`part-${m.field}`); }
-    else openBoard(m.kind === 'gen' ? `tool-${m.toolId}` : null);
+    else openBoard(m.kind === 'gen' ? `tool-${m.toolId}` : `made-${m.id}`);
   };
   const [openPart, setOpenPart] = useState(null);
   return (
@@ -763,7 +764,10 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
                       onClick={() => (q.kind === 'limit' ? openLimit() : q.kind === 'ask' ? followUp() : send('game:quick', { msgId: m.id, index: k }))}>{q.label}</button>
                   ))}</div>}
                   {m.card === 'compare' && m.compare && <Compare c={m.compare} g={g} send={send} />}
-                  {m.blocks?.map((b, k) => <Block key={k} b={b} g={g} send={send} />)}
+                  {g.study && wide && cardBlocks(m).length
+                    ? <button className="card-ref in-bubble" onClick={() => onFocus(m.id)}><span className="card-ref-k">{cardBlocks(m)[0].type === 'places' ? 'Places' : 'Card'}</span><span className="card-ref-v">{cardBlocks(m)[0].title || 'From the AI'}</span><span className="card-ref-go">On the right ›</span></button>
+                    : m.blocks?.map((b, k) => <Block key={k} b={b} g={g} send={send} />)}
+                  {m.ref && <div className="bubble-actions"><button className="metoo" onClick={() => onFocus(m.ref)}>{g.chat.find((x) => x.id === m.ref)?.kind === 'gen' ? 'See the poll' : 'See the updated card'}</button></div>}
                   {m.actions === 'limit' && unshared && <ShareOptions sayMyself={sayMyself} share={share} />}
                   {m.kind === 'private' && m.answer && !g.deal && <div className="bubble-actions"><button className="metoo" onClick={followUp}>Ask a follow-up privately</button></div>}
                   {BOARD_LINKS[m.board] && <div className="bubble-actions"><button className="metoo" onClick={() => openBoard(BOARD_LINKS[m.board][0])}>{BOARD_LINKS[m.board][1]}</button></div>}
@@ -795,49 +799,6 @@ function Messages({ g, send, typers, sayMyself, share, onAccept, followUp, openF
         {typers.length > 0 && <div className="typing" aria-live="off"><span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>{typers.length === 1 && typers[0] === 'The AI' ? 'The AI is working on an answer' : `${typers.join(', ')} ${typers.length === 1 ? 'is' : 'are'} typing`}</div>}
       </div>
       {newBelow > 0 && <button className="new-below" onClick={() => { box.current.scrollTop = box.current.scrollHeight; setNewBelow(0); }}>{newBelow === 1 ? '1 new message' : `${newBelow} new messages`} <span aria-hidden="true">↓</span></button>}
-    </div>
-  );
-}
-
-// "@AI pros and cons": each option with its pros and cons, and a button to pick it.
-function Compare({ c, g, send }) {
-  const find = (name) => {
-    for (const f of g.task.fields) { if (c.field && f.id !== c.field) continue; const o = f.options.find((x) => x.name.toLowerCase() === name.toLowerCase()); if (o) return { f, o }; }
-    return null;
-  };
-  return (
-    <div className="compare" role="group" aria-label={c.title}>
-      {c.items.map((x) => {
-        const hit = find(x.name), opt = hit?.o, fid = hit?.f.id, mine = fid ? g.me.prefs[fid] : null;
-        return (
-          <div key={x.name} className="cmp-item">
-            <div className="row between"><strong>{x.name}</strong>
-              {opt && !g.deal && <button className={`btn small ${mine === opt.id ? '' : 'ghost'}`} aria-pressed={mine === opt.id} onClick={() => send('game:pick', { field: fid, option: mine === opt.id ? '' : opt.id })}>{mine === opt.id ? 'Picked' : 'Pick'}</button>}
-            </div>
-            {x.pros.map((t, i) => <div key={`p${i}`} className="cmp pro"><span aria-hidden="true">+</span><span className="sr-only">Pro: </span>{t}</div>)}
-            {x.cons.map((t, i) => <div key={`c${i}`} className="cmp con"><span aria-hidden="true">−</span><span className="sr-only">Con: </span>{t}</div>)}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// One part of an @AI answer: a list, steps, a table, or pros and cons.
-function Block({ b, g, send }) {
-  if (b.type === 'compare') return <Compare c={{ title: b.title || 'Pros and cons', items: b.items }} g={g} send={send} />;
-  return (
-    <div className={`blk blk-${b.type}`} role="group" aria-label={b.title || b.type}>
-      {b.title && <div className="blk-title">{b.title}</div>}
-      {b.type === 'list' && <ul>{b.items.map((x, i) => <li key={i}>{x}</li>)}</ul>}
-      {b.type === 'links' && <ul className="links">{b.items.map((x, i) => <li key={i}><a href={x.url} target="_blank" rel="noreferrer noopener">{x.title}</a></li>)}</ul>}
-      {b.type === 'steps' && <ol>{b.items.map((x, i) => <li key={i}>{x}</li>)}</ol>}
-      {b.type === 'table' && (
-        <div className="blk-scroll"><table>
-          <thead><tr>{b.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
-          <tbody>{b.rows.map((r, i) => <tr key={i}>{b.columns.map((_, j) => <td key={j}>{r[j] || ''}</td>)}</tr>)}</tbody>
-        </table></div>
-      )}
     </div>
   );
 }

@@ -157,7 +157,7 @@ export function answer(tool, pcode, bi, value) {
   return false;
 }
 export function viewTool(tool, me, nameOf) {
-  const out = { id: tool.id, title: tool.spec.title, by: nameOf(tool.by), refining: !!tool.refining, streaming: !!tool.streaming, closed: !!tool.closed, version: tool.version, prompt: tool.prompt, blocks: [] };
+  const out = { id: tool.id, title: tool.spec.title, by: nameOf(tool.by), refining: !!tool.refining, streaming: !!tool.streaming, sumAt: tool.sumAt || null, closed: !!tool.closed, version: tool.version, prompt: tool.prompt, blocks: [] };
   tool.spec.blocks.forEach((b, bi) => {
     const A = tool.answers[bi] || {};
     const people = Object.keys(A);

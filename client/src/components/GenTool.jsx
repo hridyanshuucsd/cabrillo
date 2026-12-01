@@ -2,6 +2,7 @@
 // lists and cost splits, drawn from one spec. Anyone can answer, add an option, or switch a poll to another kind;
 // "@AI ..." changes it in words.
 import { PartPoll } from './StudyParts.jsx';
+import { PollTimer } from './AnswerBlocks.jsx';
 import React, { useState } from 'react';
 
 const money = (n) => `$${(Math.round(n * 100) / 100).toFixed(n % 1 ? 2 : 0)}`;
@@ -38,6 +39,7 @@ export function GenTool({ t, g, send, compact }) {
           </div>
         ))}
         {t.refining && t.streaming && <div className="gen-writing more" role="status"><span className="dot-live" aria-hidden="true" />Writing more…</div>}
+        <PollTimer t={t} g={g} />
       </div>
     </div>
   );

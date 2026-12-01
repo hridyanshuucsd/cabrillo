@@ -69,6 +69,7 @@ try {
   await host.getByRole('button', { name: 'Create account' }).click();
   await host.getByRole('button', { name: 'Set up a class session' }).waitFor();
   await audit(host, 'i14_02_home');
+  if (!host.url().includes('advanced')) await host.goto(`${BASE}/?advanced`);
   await host.getByRole('button', { name: 'Set up a class session' }).click();
   await host.getByLabel('People per table').selectOption('3');
   await audit(host, 'i14_03_class_setup');

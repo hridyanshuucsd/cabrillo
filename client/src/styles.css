@@ -1325,3 +1325,31 @@ table.tables tbody th .muted { white-space: nowrap; }
 .part-inline .part-card { padding: 12px; gap: 10px; }
 .shared-say { display: block; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .gen-writing { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink2); padding: 10px 0; }
+
+/* ---------- AI cards: places, sources, updates, poll timers ---------- */
+.blk-places { display: flex; flex-direction: column; gap: 8px; }
+.places-legend { font-size: 13px; color: var(--primary-dark); font-weight: 600; }
+.places-map { border-radius: 12px; overflow: hidden; }
+.places-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.place-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.place-item.hi { border-color: var(--primary); background: var(--primary-tint); }
+.place-item.sel { box-shadow: 0 0 0 2px var(--primary); }
+.place-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12.5px; font-weight: 700; display: grid; place-items: center; }
+.place-item.hi .place-n { background: var(--primary); }
+.place-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.place-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; }
+.place-top strong { font-size: 14.5px; }
+.place-price { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.place-note { font-size: 12.5px; color: var(--primary-dark); font-weight: 600; }
+.place-link { font-size: 13px; font-weight: 600; color: var(--blue); align-self: flex-start; margin-top: 2px; }
+.src-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.src-chip { display: flex; flex-direction: column; gap: 1px; max-width: 220px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-decoration: none; color: var(--ink); }
+.src-host { font-size: 11.5px; color: var(--ink2); }
+.src-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ans-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); }
+.ans-head { display: flex; gap: 8px; align-items: center; }
+.ans-k { font-size: 12px; font-weight: 700; color: var(--ai); background: var(--ai-tint); border-radius: 999px; padding: 2px 9px; }
+.ans-upd { font-size: 12px; font-weight: 700; color: var(--primary); background: var(--primary-tint); border-radius: 999px; padding: 2px 9px; }
+.card-ref.in-bubble { margin-top: 8px; width: 100%; }
+.poll-timer { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--primary-dark); font-weight: 600; padding-top: 4px; }
+.study-pick { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--primary-tint); }

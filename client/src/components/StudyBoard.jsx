@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GenTool } from './GenTool.jsx';
+import { AnswerCard, cardBlocks } from './AnswerBlocks.jsx';
 import { StudyPart, Faces, Signatures, PartPoll, ChipPart } from './StudyParts.jsx';
 import { InlineCard } from './Cards.jsx';
 import { Cost } from './Extras.jsx';
@@ -30,7 +31,7 @@ export function FullBoard({ g, send, onAccept, openPart }) {
   const lastOpen = [...g.chat].reverse().find((m) => m.open && m.openFor === g.me.pcode);
   useEffect(() => { if (lastOpen) setOpen((x) => new Set([...x, lastOpen.open])); }, [lastOpen?.id]);
   const lease = g.task.id === 'housing';
-  const made = madeItems(g).filter((m) => m.kind === 'gen');
+  const made = madeItems(g).filter((m) => m.kind !== 'part').reverse(); // newest first
   const toggle = (id) => {
     const on = !open.has(id);
     const next = new Set(open); if (on) next.add(id); else next.delete(id);
@@ -46,6 +47,10 @@ export function FullBoard({ g, send, onAccept, openPart }) {
         <div className="draft-title"><strong>{g.task.short}</strong><span className="draft-sub">{lease ? 'Lease draft' : 'The plan'} · {set} of {g.panel.length} {lease ? 'clauses' : 'parts'} agreed</span></div>
         <div className="draft-meter" aria-hidden="true">{g.panel.map((f) => <i key={f.id} className={f.status} />)}</div>
       </header>
+      {made.length > 0 && <>
+        <div className="label">Made in this chat, newest first</div>
+        {made.map((m) => <div key={m.id} className="made-current" id={m.kind === 'gen' ? undefined : `made-${m.id}`}><ItemBody g={g} send={send} m={m} /></div>)}
+      </>}
       {g.panel.map((row, i) => {
         const on = open.has(row.id);
         return (
@@ -71,10 +76,6 @@ export function FullBoard({ g, send, onAccept, openPart }) {
           {open.has('cost') && <div className="fsec-body"><Cost x={g.board.x} /></div>}
         </section>
       )}
-      {made.length > 0 && <>
-        <div className="label">Made in this chat</div>
-        {made.map((m) => <div key={m.id} className="made-current"><ItemBody g={g} send={send} m={m} /></div>)}
-      </>}
       <Signatures g={g} onAccept={onAccept} />
     </div>
   );
@@ -97,11 +98,14 @@ export function PracticeSteps({ g }) {
 // ---------- what the AI made ----------
 const ITEM_KINDS = ['part', 'gen', 'map', 'booking', 'bill'];
 // The things beside the chat, oldest first. Asking twice for the same part brings it back up: only the newest stays.
+export const itemKey = (m) => (m.kind === 'part' ? `part:${m.field}` : m.kind === 'gen' ? `gen:${m.toolId}` : `${m.kind}:${m.id}`);
 export function madeItems(g) {
   const out = [];
   for (const m of g.chat) {
-    if (!ITEM_KINDS.includes(m.kind)) continue;
-    const key = m.kind === 'part' ? `part:${m.field}` : m.kind === 'gen' ? `gen:${m.toolId}` : `${m.kind}:${m.id}`;
+    // the AI changed a card it made, or summed up a poll: that card comes back to the top
+    if (m.ref) { const i = out.findIndex((x) => x.m.id === m.ref); if (i >= 0) out.push(out.splice(i, 1)[0]); continue; }
+    if (!ITEM_KINDS.includes(m.kind) && !cardBlocks(m).length) continue;
+    const key = itemKey(m);
     const i = out.findIndex((x) => x.key === key);
     if (i >= 0) out.splice(i, 1);
     out.push({ key, m });
@@ -111,6 +115,7 @@ export function madeItems(g) {
 export function itemLabel(g, m) {
   if (m.kind === 'part') return { k: 'Clause', v: g.panel.find((f) => f.id === m.field)?.name || m.text };
   if (m.kind === 'gen') { const t = (g.tools || []).find((x) => x.id === m.toolId); return { k: t?.blocks?.[0]?.field ? 'Poll' : 'Made for the group', v: t?.title || m.text }; }
+  if (cardBlocks(m).length) { const b = cardBlocks(m)[0]; return { k: b.type === 'places' ? 'Places' : 'From the AI', v: b.title || m.text }; }
   return { k: { map: 'Map', booking: 'Booking', bill: 'Who owes what' }[m.kind] || 'Card', v: m.text };
 }
 
@@ -129,6 +134,7 @@ export function PartCard({ g, send, field, compact }) {
 }
 
 export function ItemBody({ g, send, m }) {
+  if (cardBlocks(m).length) return <AnswerCard m={m} g={g} send={send} />;
   if (m.kind === 'part') return <PartCard g={g} send={send} field={m.field} />;
   if (m.kind === 'gen') { const t = (g.tools || []).find((x) => x.id === m.toolId); return t ? (t.blocks[0]?.field ? <div id={`tool-${t.id}`}><PartPoll g={g} send={send} t={t} /></div> : <GenTool t={t} g={g} send={send} />) : null; }
   return <InlineCard m={m} g={g} send={send} openBoard={() => {}} target={null} offset={g.clockOffset} />;
@@ -138,7 +144,7 @@ export function MadePanel({ g, send, onAccept, focusId, setFocusId, onMake }) {
   const items = madeItems(g);
   const latest = items.at(-1);
   // a card picked by any of its chat messages (an older "Area" line finds the newest Area card)
-  const keyOf = (m) => (m.kind === 'part' ? `part:${m.field}` : m.kind === 'gen' ? `gen:${m.toolId}` : `${m.kind}:${m.id}`);
+  const keyOf = itemKey;
   const picked = focusId ? g.chat.find((m) => m.id === focusId) : null;
   const current = (picked && items.find((m) => keyOf(m) === keyOf(picked))) || latest;
   const earlier = items.filter((m) => m !== current).reverse();
@@ -162,7 +168,7 @@ export function MadePanel({ g, send, onAccept, focusId, setFocusId, onMake }) {
       {earlier.length > 0 && <>
         <div className="label">Earlier</div>
         {earlier.map((m) => { const l = itemLabel(g, m); return (
-          <button key={m.id} className="made-row" onClick={() => pick(m)}><span className={`made-ico ${m.kind}`} aria-hidden="true">{m.kind === 'part' ? g.panel.findIndex((f) => f.id === m.field) + 1 : m.kind === 'gen' ? '?' : '•'}</span><span className="made-k">{l.k}</span><span className="made-v">{l.v}</span><span className="made-go">Open</span></button>
+          <button key={m.id} className="made-row" onClick={() => pick(m)}><span className={`made-ico ${m.kind}`} aria-hidden="true">{m.kind === 'part' ? g.panel.findIndex((f) => f.id === m.field) + 1 : m.kind === 'gen' ? '?' : cardBlocks(m).length ? 'AI' : '•'}</span><span className="made-k">{l.k}</span><span className="made-v">{l.v}</span><span className="made-go">Open</span></button>
         ); })}
       </>}
     </div>

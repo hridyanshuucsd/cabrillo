@@ -18,7 +18,10 @@ export default function Home() {
   const [survey, setSurvey] = useState('');
   const [tasks, setTasks] = useState([]);
   const [task, setTask] = useState('outing');
-  const [mode, setMode] = useState('compare');
+  // A class session is the counterbalanced class study. The other ways to run the AI stay reachable for development
+// and the browser tests at /?advanced.
+  const advanced = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('advanced');
+  const [mode, setMode] = useState(advanced ? 'compare' : 'study');
   const [classTask, setClassTask] = useState('mixed');
   const [groupSize, setGroupSize] = useState(4);
   const [showHost, setShowHost] = useState(false);
@@ -73,10 +76,10 @@ export default function Home() {
 
       <div className="card stack">
         <div className="row between"><h2 style={{ margin: 0 }}>Host a class session</h2>{me.isGuest && <span className="chip">Account needed</span>}</div>
-        <p className="small muted">Everyone opens one link or scans a QR code. Each person is seated at a table the moment they join, each table gets its own scenario, and a table starts when it is full. You can watch every table and speak for the AI.</p>
+        <p className="small muted">Everyone opens one link or scans a QR code. Each person is seated at a table the moment they join, and a table starts when it is full. You can watch every table and speak for the AI.</p>
         {showHost ? (
           <div className="stack">
-            {mode === 'study' ? <div className="small muted">Scenario: signing a lease together, in a new situation each round. Every table plays the same two rounds in the same order: the full board with a quiet AI, then cards made on the spot with an active AI. The comparison comes at the end.</div> : <label className="field">Scenario
+            {mode === 'study' ? <div className="study-pick"><strong>Class study (counterbalanced)</strong><span className="small muted">Every table signs a lease together in two rounds, with a short survey after each and a comparison at the end. Half the tables play the full board first, half play made as you talk first. About 30 minutes.</span></div> : <label className="field">Scenario
               <select value={classTask} onChange={(e) => setClassTask(e.target.value)}>
                 <option value="mixed">A different one for each table</option>
                 {tasks.map((t) => <option key={t.id} value={t.id}>All tables: {t.short || t.title}</option>)}
@@ -89,12 +92,12 @@ export default function Home() {
                 <option value={3}>About 3</option>
               </select>
             </label>
-            <div className="stack" style={{ gap: 6 }} role="radiogroup" aria-label="AI at the tables">
+            {advanced && <div className="stack" style={{ gap: 6 }} role="radiogroup" aria-label="AI at the tables">
               <span className="small" style={{ fontWeight: 600 }}>AI at the tables</span>
               {MODES.map(([v, label, help]) => (
                 <label key={v} className="check"><input type="radio" name="mode" checked={mode === v} onChange={() => setMode(v)} /><span><strong>{label}.</strong> {help}</span></label>
               ))}
-            </div>
+            </div>}
             <label className="field">Feedback survey link (optional)
               <input type="url" value={survey} onChange={(e) => setSurvey(e.target.value)} placeholder="https://forms.gle/..." />
             </label>
