@@ -34,7 +34,7 @@ export function GenTool({ t, g, send, compact }) {
         {t.blocks.map((b, i) => (
           <div key={i} className="gen-block">
             {t.blocks.length > 1 && <div className="small"><strong>{b.label}</strong></div>}
-            <Block b={b} bi={i} g={g} locked={locked} answer={answer} edit={edit} />
+            <Block b={b} bi={i} g={g} locked={locked} answer={answer} edit={edit} refining={t.refining} />
           </div>
         ))}
       </div>
@@ -53,14 +53,14 @@ function AddOption({ bi, edit, locked, n }) {
   );
 }
 
-function Block({ b, bi, g, locked, answer, edit }) {
+function Block({ b, bi, g, locked, answer, edit, refining }) {
   const answered = b.n;
   if (b.type === 'choice') {
     const mine = b.mine || [];
     const top = Math.max(1, ...b.options.map((o) => o.count));
     return (
       <div className="gen-opts">
-        {b.options.length === 0 && <div className="small muted">No options yet. Add the first one.</div>}
+        {b.options.length === 0 && (refining ? <div className="gen-writing" role="status"><span className="dot-live" aria-hidden="true" />The AI is writing the options...</div> : <div className="small muted">No options yet. Add the first one, or ask the AI to fill it in.</div>)}
         {b.options.map((o) => {
           const on = mine.includes(o.id);
           return (

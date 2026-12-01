@@ -80,7 +80,9 @@ export function listIn(text) {
   return parts.length >= 2 ? parts : [];
 }
 const TIMES = ['Friday evening', 'Saturday morning', 'Saturday afternoon', 'Saturday evening', 'Sunday afternoon'];
-const VERB = /^(?:(?:can|could) (?:you|we) |please |hey |ok |so |let'?s |lets )*(?:make|create|start|set up|setup|build|give us|throw up|put up|spin up|have|do|get|vote on|run)?\s*(?:us\s+)?(?:a|an|the|some)?\s*/i;
+const VERB = /^(?:(?:can|could|would) (?:you|we) |please |hey |ok |so |let'?s |lets )*(?:make|create|start|set up|setup|build|give|throw up|put up|spin up|have|do|get|vote on|run|write|come up with)?\s*(?:us|me)?\s*(?:a|an|the|some)?\s*/i;
+// "... and give me a list on the right side that I can use to rank them": the tail says how, not what; the title stops before it
+const TAIL = /\s+(?:and|so|then|that)\s+(?:give|make|put|show|let|i can|we can|everyone can|people can|on the right|use it)\b.*$/i;
 const NOUN = /^(?:quick |little |simple )?(?:poll|vote|survey|ranking|rank|list|sign-?up(?: sheet)?|sheet|slider|scale|tool|widget|tracker|form|checklist|grid)\s*(?:of|on|for|about|to see|to decide)?\s*/i;
 export function quickSpec(prompt, task) {
   const ask = String(prompt || '').replace(/@ai\b/gi, '').trim();
@@ -90,7 +92,7 @@ export function quickSpec(prompt, task) {
   // "vote on the budget": a vote among the plan's options, not a slider
   if (/\b(vote|poll)\b/i.test(ask) && ['scale', 'text'].includes(type) && (field || listIn(ask).length)) type = 'choice';
   // "make a poll on where to eat: pizza or tacos" -> subject "where to eat", options pizza, tacos
-  const body = ask.replace(VERB, '').replace(NOUN, '').replace(/^(?:a|an|the|on|of|for|about|to)\s+/i, '').trim();
+  const body = ask.replace(TAIL, '').replace(VERB, '').replace(NOUN, '').replace(/^(?:a|an|the|on|of|for|about|to)\s+/i, '').trim();
   const [head, tail] = body.includes(':') ? [body.slice(0, body.indexOf(':')), body.slice(body.indexOf(':') + 1)] : [body, ''];
   let options = listIn(tail || head).map(cap);
   if (!options.length && field) options = field.options.map((o) => o.name);
@@ -124,7 +126,7 @@ Block types:
 - {"type":"tally","label":"...","options":[{"label":"Large pizza","price":18}]}  everyone adds counts of each item
 - {"type":"text","label":"...","placeholder":"..."}  everyone adds a line
 - {"type":"split","label":"...","total":120,"item":"the cabin"}  people opt in, the cost splits evenly
-Pick what fits the request best. Use options the chat or plan mentions; add sensible ones if none are given (at most 8). Labels short and casual. No emojis. If the request edits an existing tool, return the whole changed tool and keep option wording the same where it did not change.`;
+Pick what fits the request best. Use options the chat or plan mentions. When the request asks you to come up with things (ideas, suggestions, "a list of 10 ..."), write them yourself, specific and good, as many as asked (up to 10); never leave a poll, ranking or sign-up without options. If they want to rank things, use a rank block. Labels short and casual. No emojis. If the request edits an existing tool, return the whole changed tool and keep option wording the same where it did not change.`;
 
 // ---------- answers, and what everyone sees ----------
 // state: { id, spec, by, at, refining, closed, answers: [ {pcode: value} per block ], version }

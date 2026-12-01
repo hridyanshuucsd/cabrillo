@@ -440,7 +440,7 @@ Recent chat:
 ${ctx.recent || '(none)'}
 ${ctx.current ? `The tool to change:\n${ctx.current}\n` : ''}Request: ${request}`;
   try {
-    const r = await chat(system, user, 600, { json: true, timeoutMs: 7000 });
+    const r = await chat(system, user, 900, { json: true, timeoutMs: 20000 });
     if (!r) return null;
     return jsonObjects(unfence(r.text)).find((o) => Array.isArray(o.value?.blocks))?.value || null;
   } catch { return null; }
@@ -468,7 +468,7 @@ Your goal: ${ctx.move}`;
     if (!r?.text) return null;
     const j = jsonObjects(unfence(r.text)).find((o) => Array.isArray(o.value?.texts) || typeof o.value?.text === 'string')?.value;
     if (!j) return null;
-    const texts = (Array.isArray(j.texts) ? j.texts : [j.text]).map(tidyLine).filter(Boolean);
+    const texts = (Array.isArray(j.texts) ? j.texts : [j.text]).filter((x) => typeof x === 'string').map(tidyLine).filter((x) => x && !/^(true|false|null|undefined)$/i.test(x));
     if (!texts.length) return { quiet: true, source: r.source };
     return { text: texts[0], rest: texts.slice(1), picks: j.picks && typeof j.picks === 'object' ? j.picks : {}, mentionsLimit: !!j.mentions_limit, source: r.source };
   } catch (e) { console.error('AI player line failed:', e.message); return null; }

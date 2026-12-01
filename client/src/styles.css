@@ -1317,3 +1317,4 @@ table.tables tbody th .muted { white-space: nowrap; }
 .cpick-n { font-size: 11.5px; font-weight: 800; color: var(--primary-dark); background: #fff; border-radius: 99px; padding: 1px 6px; border: 1px solid var(--line); }
 .part-inline .part-card { padding: 12px; gap: 10px; }
 .shared-say { display: block; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gen-writing { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink2); padding: 10px 0; }

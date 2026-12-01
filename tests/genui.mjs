@@ -138,6 +138,35 @@ async function table(n = 3) {
   t.endReason = 'host'; t.enter('done');
 }
 
+// "make me a list of 10 ideas ... and give me a list on the right side that i can use to rank them" (Dec 1)
+{
+  const ask = '@AI make me a list of 10 winning ideas for the hackathon and give me a list on the right side that i can use to rank them';
+  const q0 = G.quickSpec(ask, dinner);
+  check('the title is what to make, not how to ask for it', q0.title === '10 winning ideas for the hackathon', q0.title);
+  const realFetch = globalThis.fetch; let calls = 0;
+  process.env.OPENAI_API_KEY = 'test';
+  const ideas = ['Campus food surplus finder', 'Study group matcher', 'Accessible route planner', 'Lost and found photo matcher', 'Lecture notes to quiz', 'Chore tracker', 'Carpool board', 'Food pantry alerts', 'Medication reminder', 'Focus desk light'];
+  globalThis.fetch = async (u, o) => {
+    if (!String(u).includes('openai')) return realFetch(u, o);
+    const sys = JSON.parse(o.body).messages[0].content;
+    const out = /tiny interactive tool/.test(sys) ? (++calls === 1 ? { title: 'Rank the ideas', blocks: [{ type: 'rank', label: 'Rank the ideas', options: [] }] } : { title: 'Rank the ideas', blocks: [{ type: 'rank', label: 'Rank the ideas', options: ideas }] }) : { text: 'ok' };
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }] }), { status: 200 });
+  };
+  const t = await table();
+  await t.ask('u1', ask);
+  const tool = t.tools[0];
+  check('while the model writes, the tool says so instead of asking people to add options', tool.refining === true);
+  await until(() => !tool.refining, 5000);
+  check('the model fills in all ten ideas as a ranking, trying again when its first answer is empty', tool.spec.blocks[0].type === 'rank' && tool.spec.blocks[0].options.length === 10 && calls === 2, JSON.stringify(tool.spec));
+  // an empty tool, then an answer with a list: the list goes into the tool
+  const t2 = await table();
+  t2.makeTool(t2.player('u1'), 'make a ranking of ideas', 'ask'); t2.tools[0].refining = false; t2.tools[0].spec.blocks[0].options = [];
+  const filled = t2.fillEmptyTool([{ type: 'table', title: 'Ideas', columns: ['Idea', 'Your rank'], rows: ideas.slice(0, 5).map((x) => [x, '']) }, { type: 'list', items: ideas.slice(5) }], t2.player('u1'));
+  check('an answer with a list fills an empty tool made just before', filled && t2.tools[0].spec.blocks[0].options.length === 10, JSON.stringify(t2.tools[0].spec));
+  globalThis.fetch = realFetch; process.env.OPENAI_API_KEY = '';
+  for (const x of [t, t2]) { x.endReason = 'host'; x.enter('done'); }
+}
+
 await sleep(200);
 const failed = results.filter((x) => !x).length;
 console.log(failed ? `${failed} of ${results.length} checks failed` : `All ${results.length} checks passed.`);

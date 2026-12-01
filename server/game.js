@@ -788,6 +788,12 @@ export class Table {
     if (!priv) { this.discover([topicIn(this.task, text)], 'question'); this.noteTopic(topicIn(this.task, text)); }
     this.log(p.pcode, 'question_asked', { text, private: priv });
     if (!priv && this.tools.length && REMIX_RE.test(text) && this.ui() !== 'board') return this.remixTool(p, text);
+    const last = this.tools.at(-1);
+    if (!priv && last && !last.refining && Date.now() - last.madeAt < 5 * 60 * 1000 && /\b(suggest|ideas?|fill|come up|your own|options|list)\b/i.test(text)
+      && last.spec.blocks.some((b) => ['choice', 'rank', 'claim'].includes(b.type) && !(b.options || []).length)) {
+      last.refining = true; this.broadcast(); this.log(p.pcode, 'tool_remix_asked', { tool: last.id, request: text, fill: true });
+      return this.refineTool(last, `${last.prompt}. ${text}`, last);
+    }
     if (!priv && this.study && this.uiRequest(p, text)) return;
     if (!priv && MAKE_RE.test(text)) return this.makeTool(p, text, 'ask');
     if (!priv && IDEA_RE.test(text) && this.listening() && !this.mainHasIdeas()) return this.idea(p.key);
@@ -815,8 +821,10 @@ export class Table {
     const fix = (t) => this.withNames(t);
     const blocks = (a.blocks || []).map((b) => b.type === 'compare' ? { ...b, items: b.items.map((x) => ({ ...x, pros: x.pros.map(fix), cons: x.cons.map(fix) })) }
       : b.type === 'table' ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b.items ? { ...b, items: b.items.map(fix) } : b);
+    // an answer with a list, right after an empty tool was made ("rank them on the right"): the list goes into the tool
+    const filled = !priv && this.fillEmptyTool(blocks, p);
     const pick = blocks.find((b) => b.type === 'pick');
-    const extra = { blocks: blocks.filter((b) => !['pick', 'map'].includes(b.type)) };
+    const extra = { blocks: blocks.filter((b) => !['pick', 'map'].includes(b.type) && !(filled && (b.items || b.rows))) };
     if (a.links?.length) extra.blocks.push({ type: 'links', title: 'Sources', items: a.links.map((l) => ({ url: /^https?:\/\//.test(l.url) ? l.url : '', title: l.title })).filter((l) => l.url) });
     if (pick) extra.poll = pick.field;
     const todoBlk = blocks.find((b) => b.type === 'todo');
@@ -1584,9 +1592,12 @@ export class Table {
   }
   async refineTool(tool, request, current) {
     const t0 = Date.now();
-    const raw = await genSpec(request, this.toolCtx(current), SPEC_SYSTEM);
+    const empty = (x) => !x || x.blocks.some((b) => ['choice', 'rank', 'claim', 'tally', 'slots'].includes(b.type) && !(b.options || []).length);
+    let spec = checkSpec(await genSpec(request, this.toolCtx(current), SPEC_SYSTEM));
+    if (empty(spec)) spec = checkSpec(await genSpec(`${request}\n(Write the options yourself; the list must not be empty.)`, this.toolCtx(current), SPEC_SYSTEM)) || spec;
     tool.refining = false;
-    const spec = checkSpec(raw);
+    // still nothing to choose from: say so, instead of leaving an empty card
+    if (empty(spec) && empty(tool.spec) && this.stage === 'chat') { this.log('system', 'tool_refine_failed', { tool: tool.id, ms: Date.now() - t0, empty: true }); this.aiSay('I could not fill that in just now. Ask me again, or add options to it yourselves.', 'tool_empty', { tool: tool.id }, true); this.broadcast(); return; }
     if (spec && this.stage === 'chat') {
       const answered = tool.answers.some((a) => a && Object.keys(a).length);
       tool.answers = answered ? carryAnswers(tool, spec) : [];
@@ -1595,6 +1606,22 @@ export class Table {
       this.log('system', 'tool_refined', { tool: tool.id, spec, ms: Date.now() - t0, kept_answers: answered });
     } else this.log('system', 'tool_refine_failed', { tool: tool.id, ms: Date.now() - t0 });
     this.broadcast();
+  }
+  // The newest tool, made in the last few minutes, still has nothing to choose from, and the AI just answered with a list:
+  // put the list into the tool. Returns true when it did.
+  fillEmptyTool(blocks, p) {
+    const tool = this.tools.at(-1);
+    if (!tool || tool.closed || tool.refining || Date.now() - tool.madeAt > 5 * 60 * 1000) return false;
+    const bi = tool.spec.blocks.findIndex((b) => ['choice', 'rank', 'claim'].includes(b.type) && !(b.options || []).length);
+    if (bi < 0) return false;
+    const src = blocks.find((b) => (b.items && b.items.length >= 2) || (b.rows && b.rows.length >= 2));
+    if (!src) return false;
+    const labels = [...new Set(blocks.filter((b) => b.items || b.rows).flatMap((b) => (b.items || []).map((x) => (typeof x === 'string' ? x : x.name || x.title || '')).concat((b.rows || []).map((r) => r[0] || ''))))].filter(Boolean).slice(0, 10);
+    const spec = checkSpec({ ...tool.spec, blocks: tool.spec.blocks.map((b, i) => (i === bi ? { ...b, type: /rank/i.test(tool.prompt) || b.type === 'rank' ? 'rank' : b.type, options: labels } : b)) });
+    if (!spec) return false;
+    tool.spec = spec; tool.version++; tool.answers = [];
+    this.log(p.pcode, 'tool_filled_from_answer', { tool: tool.id, options: labels });
+    return true;
   }
   // "@AI make it a ranking", "@AI add pizza": quick edits right away, anything else goes to the model.
   remixTool(p, text) {
