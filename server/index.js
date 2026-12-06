@@ -268,6 +268,8 @@ io.on('connection', (socket) => {
 });
 
 // ---------- web app ----------
+// Case-study portfolio page, served as static files at /portfolio/
+app.use('/portfolio', express.static(path.join(__dirname, '..', 'portfolio')));
 const dist = path.join(__dirname, '..', 'client', 'dist');
 if (fs.existsSync(dist)) {
   app.use(express.static(dist, { index: false }));
