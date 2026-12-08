@@ -809,7 +809,7 @@ footer svg{width:26px;height:26px}
 }
 
 /* ---------- intro: a 3 second heads-up that the page is interactive ---------- */
-.intro{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(120% 85% at 50% 0%,#D3CFC6 0%,#EDEAE3 55%,#F5F3ED 100%);color:#1A1A1A;padding:24px;text-align:center;animation:introOut .6s ease 3.2s forwards}
+.intro{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(120% 85% at 50% 0%,#D3CFC6 0%,#EDEAE3 55%,#F5F3ED 100%);color:#1A1A1A;padding:24px;text-align:center;animation:introOut .6s ease 10.2s forwards}
 .intro.done{animation:introOut .45s ease forwards}
 @keyframes introOut{to{opacity:0;visibility:hidden}}
 .intro .in{max-width:640px;display:flex;flex-direction:column;align-items:center;gap:1.3rem}
@@ -817,7 +817,7 @@ footer svg{width:26px;height:26px}
 .intro .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
 .intro .ring circle{fill:none;stroke-width:4}
 .intro .ring .bg{stroke:#D2CDC1}
-.intro .ring .fg{stroke:#F9BA76;stroke-linecap:round;stroke-dasharray:339.3;stroke-dashoffset:0;animation:introRing 3s linear forwards}
+.intro .ring .fg{stroke:#F9BA76;stroke-linecap:round;stroke-dasharray:339.3;stroke-dashoffset:0;animation:introRing 10s linear forwards}
 @keyframes introRing{to{stroke-dashoffset:339.3}}
 .intro .num{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-variation-settings:'SOFT' 100;font-weight:300;font-size:3.4rem;line-height:1}
 .intro h2{font-size:clamp(2rem,5vw,3.2rem);color:#1A1A1A}
@@ -830,7 +830,7 @@ footer svg{width:26px;height:26px}
 </style>
 <div class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="intro-h">
  <div class="in">
-  <div class="ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" cx="60" cy="60" r="54"/></svg><span class="num" id="intro-n">3</span></div>
+  <div class="ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" cx="60" cy="60" r="54"/></svg><span class="num" id="intro-n">10</span></div>
   <h2 id="intro-h">This page is meant to be played with.</h2>
   <p>There are many interactive pieces in this case study. Use them as you scroll: tap, drag, switch and press play.</p>
   <div class="chipsx"><span>Tap the products on the map</span><span>Trace one message</span><span>Reshape a live poll</span><span>Flip Round 1 and Round 2</span><span>Filter 21 scenarios</span><span>Play the app videos</span></div>
@@ -1167,7 +1167,7 @@ footer svg{width:26px;height:26px}
  <div class="chhead rv"><span class="chno" aria-hidden="true">13</span><span class="label">Team and links</span><h2>Who did what</h2></div>
  <div class="team">
   <div class="card rv"><h3>Hridyanshu</h3><p>Concept and every pivot; design and code of the whole app; both class studies; survey design; data analysis; slides and this page.</p></div>
-  <div class="card rv"><h3>Varun Viswanathan</h3><p>Team logistics; relaying the professor's feedback; Phase 2 survey recruitment and competitive research; feedback notes from the Round 1 room.</p></div>
+  <div class="card rv"><h3>Varun Viswanathan</h3><p>Team logistics; relaying the professor's feedback; Phase 2 survey recruitment and competitive research; feedback notes from the Round 1 room; co-contributor to the final slides and this page.</p></div>
  </div>
  <div class="linkgrid rv">
   <a href="https://cabrillo.onrender.com" target="_blank" rel="noopener">Prototype<small>Choose "Play now"; labeled AI players fill seats</small></a>
@@ -1202,7 +1202,7 @@ footer svg{width:26px;height:26px}
   // ---------- intro countdown ----------
   (function(){
     var box = document.getElementById('intro'); if (!box) return;
-    var n = document.getElementById('intro-n'), k = 3, t;
+    var n = document.getElementById('intro-n'), k = 10, t;
     function close(){ clearInterval(t); box.classList.add('done'); setTimeout(function(){ if (box.parentNode) box.parentNode.removeChild(box); }, 500); }
     t = setInterval(function(){ k--; if (k <= 0) { close(); } else { n.textContent = k; } }, 1000);
     document.getElementById('intro-skip').addEventListener('click', close);
