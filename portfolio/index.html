@@ -807,7 +807,36 @@ footer svg{width:26px;height:26px}
   .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
   .acc-i .body ul{grid-template-columns:minmax(0,1fr)}
 }
+
+/* ---------- intro: a 3 second heads-up that the page is interactive ---------- */
+.intro{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(120% 85% at 50% 0%,#D3CFC6 0%,#EDEAE3 55%,#F5F3ED 100%);color:#1A1A1A;padding:24px;text-align:center;animation:introOut .6s ease 3.2s forwards}
+.intro.done{animation:introOut .45s ease forwards}
+@keyframes introOut{to{opacity:0;visibility:hidden}}
+.intro .in{max-width:640px;display:flex;flex-direction:column;align-items:center;gap:1.3rem}
+.intro .ring{position:relative;width:118px;height:118px}
+.intro .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.intro .ring circle{fill:none;stroke-width:4}
+.intro .ring .bg{stroke:#D2CDC1}
+.intro .ring .fg{stroke:#F9BA76;stroke-linecap:round;stroke-dasharray:339.3;stroke-dashoffset:0;animation:introRing 3s linear forwards}
+@keyframes introRing{to{stroke-dashoffset:339.3}}
+.intro .num{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-variation-settings:'SOFT' 100;font-weight:300;font-size:3.4rem;line-height:1}
+.intro h2{font-size:clamp(2rem,5vw,3.2rem);color:#1A1A1A}
+.intro p{font-size:1.08rem;color:#555;max-width:44ch}
+.intro .chipsx{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center}
+.intro .chipsx span{font-size:.9rem;font-weight:600;padding:.45rem .9rem;border-radius:999px;background:#fff;box-shadow:0 8px 20px -14px rgba(0,0,0,.35)}
+.intro button{font-family:inherit;font-size:.95rem;font-weight:600;border:1px solid rgba(26,26,26,.25);background:transparent;color:#1A1A1A;border-radius:999px;padding:.6rem 1.3rem;cursor:pointer}
+.intro button:hover{border-color:#1A1A1A}
+@media (prefers-reduced-motion:reduce){.intro .ring .fg{animation:none}}
 </style>
+<div class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="intro-h">
+ <div class="in">
+  <div class="ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" cx="60" cy="60" r="54"/></svg><span class="num" id="intro-n">3</span></div>
+  <h2 id="intro-h">This page is meant to be played with.</h2>
+  <p>There are many interactive pieces in this case study. Use them as you scroll: tap, drag, switch and press play.</p>
+  <div class="chipsx"><span>Tap the products on the map</span><span>Trace one message</span><span>Reshape a live poll</span><span>Flip Round 1 and Round 2</span><span>Filter 21 scenarios</span><span>Play the app videos</span></div>
+  <button type="button" id="intro-skip">Skip and start</button>
+ </div>
+</div>
 <header class="nav" aria-label="Chapters"><a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="ring" cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="4.2 3.1"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg>Cabrillo</a><nav class="chips" id="chips"><a href="#pitch">Pitch</a><a href="#research">Research</a><a href="#design">Design</a><a href="#system">Design system</a><a href="#genui">Generated UI</a><a href="#evolution">Evolution</a><a href="#round1">Round 1</a><a href="#changed">What changed</a><a href="#round2">Round 2</a><a href="#thinking">Thinking</a><a href="#outcome">Outcome</a><a href="#scenarios">Scenarios</a><a href="#reflection">Reflection</a><a href="#team">Team</a></nav><a class="cta" href="https://cabrillo.onrender.com" target="_blank" rel="noopener">Try it</a></header>
 <nav class="rail" aria-label="Chapter dots"><a href="#pitch" aria-label="Pitch"><span>Pitch</span></a><a href="#research" aria-label="Research"><span>Research</span></a><a href="#design" aria-label="Design"><span>Design</span></a><a href="#system" aria-label="Design system"><span>Design system</span></a><a href="#genui" aria-label="Generated UI"><span>Generated UI</span></a><a href="#evolution" aria-label="Evolution"><span>Evolution</span></a><a href="#round1" aria-label="Round 1"><span>Round 1</span></a><a href="#changed" aria-label="What changed"><span>What changed</span></a><a href="#round2" aria-label="Round 2"><span>Round 2</span></a><a href="#thinking" aria-label="Thinking"><span>Thinking</span></a><a href="#outcome" aria-label="Outcome"><span>Outcome</span></a><a href="#scenarios" aria-label="Scenarios"><span>Scenarios</span></a><a href="#reflection" aria-label="Reflection"><span>Reflection</span></a><a href="#team" aria-label="Team"><span>Team</span></a></nav>
 <section class="hero" id="top" aria-label="Cabrillo">
@@ -1170,6 +1199,17 @@ footer svg{width:26px;height:26px}
   var $ = function(s, r){ return (r || document).querySelector(s); };
   var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   document.documentElement.classList.add('js');
+  // ---------- intro countdown ----------
+  (function(){
+    var box = document.getElementById('intro'); if (!box) return;
+    var n = document.getElementById('intro-n'), k = 3, t;
+    function close(){ clearInterval(t); box.classList.add('done'); setTimeout(function(){ if (box.parentNode) box.parentNode.removeChild(box); }, 500); }
+    t = setInterval(function(){ k--; if (k <= 0) { close(); } else { n.textContent = k; } }, 1000);
+    document.getElementById('intro-skip').addEventListener('click', close);
+    document.addEventListener('keydown', function esc(e){ if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); } });
+    try { document.getElementById('intro-skip').focus({ preventScroll: true }); } catch (e) {}
+  })();
+
   var NAV = function(){ return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 64; };
 
   var lenis = null;
